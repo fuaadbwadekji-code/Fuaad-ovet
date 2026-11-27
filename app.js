@@ -5838,14 +5838,78 @@ function setupGeneralUI() {
    modale plein-écran avec l'image en grand, le nom du produit, et
    sa référence. Simple clic sur l'overlay ou le bouton ✕ ferme. */
 
+/* ---- Visionneuse photo : l'image garde TOUJOURS ses proportions d'origine ----
+   Aucun recadrage, aucune déformation, aucune recompression : on affiche le fichier
+   d'origine, simplement mis à l'échelle pour tenir à l'écran (paysage, portrait,
+   panoramique, carré…). Le zoom révèle les vrais pixels du fichier. */
+const IPV_RATIOS = [[1,1],[5,4],[4,3],[3,2],[16,9],[2,1],[3,1],[4,5],[3,4],[2,3],[9,16],[1,2],[1,3]];
+function ipvRatioLabel(W, H) {
+  const r = W / H;
+  for (const [a, b] of IPV_RATIOS) if (Math.abs(r - a / b) / (a / b) < 0.03) return a + ':' + b;
+  return r.toFixed(2).replace(/0+$/, '').replace(/\.$/, '') + ':1';
+}
+function ipvOrientation(W, H) {
+  const r = W / H;
+  return r >= 2.2 ? 'Panoramique' : r > 1.1 ? 'Paysage' : r < 0.9 ? 'Portrait' : 'Carré';
+}
+function layoutPreviewImage() {
+  const ov = document.getElementById('imagePreviewOverlay');
+  const img = document.getElementById('imagePreviewImg');
+  if (!ov || !img || ov.style.display === 'none') return;
+  const cs = getComputedStyle(ov);
+  const aw = ov.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const ah = ov.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  let W = img.naturalWidth, H = img.naturalHeight;
+  const info = document.getElementById('ipvInfo');
+  let dispW, dispH;
+  if (W && H) {
+    const sc = Math.min(aw / W, ah / H, 2); // jamais plus de 2× la taille d'origine (évite le flou)
+    dispW = W * sc; dispH = H * sc;
+    img.style.maxWidth = 'none'; img.style.maxHeight = 'none';
+    img.style.width = dispW.toFixed(2) + 'px'; img.style.height = dispH.toFixed(2) + 'px';
+    if (info) {
+      const low = Math.min(W, H) < 500;
+      info.innerHTML = '<b>' + W + ' × ' + H + ' px</b><span>' + ipvOrientation(W, H) + ' · ' + ipvRatioLabel(W, H) + '</span>' + (low ? '<em>Basse définition</em>' : '');
+      info.classList.add('on');
+    }
+  } else { // image sans taille propre (rare) : on la fait simplement tenir dans la zone
+    img.style.width = 'auto'; img.style.height = 'auto';
+    img.style.maxWidth = aw + 'px'; img.style.maxHeight = ah + 'px';
+    const r = img.getBoundingClientRect(); dispW = r.width || aw; dispH = r.height || ah; W = dispW; H = dispH;
+    if (info) info.classList.remove('on');
+  }
+  const dpr = window.devicePixelRatio || 1;
+  const oneToOne = W / (dispW * dpr); // zoom pour voir 1 pixel d'image = 1 pixel d'écran
+  const maxS = Math.min(10, Math.max(3, oneToOne * 2.2));
+  const fillS = Math.max(aw / dispW, ah / dispH);
+  if (window.__setZoomTargets) window.__setZoomTargets(maxS, fillS >= 1.5 ? Math.min(fillS, maxS) : Math.min(2.5, maxS));
+  img.classList.remove('loading');
+}
+
 function openImagePreview(src, name, ref) {
   const overlay = document.getElementById('imagePreviewOverlay');
-  document.getElementById('imagePreviewImg').src = src;
+  const img = document.getElementById('imagePreviewImg');
   if (window.__resetImageZoom) window.__resetImageZoom();
   document.getElementById('imagePreviewCaption').textContent = name + (ref ? ' · Réf. ' + ref : '');
+  const info = document.getElementById('ipvInfo'); if (info) info.classList.remove('on');
+  overlay.classList.remove('zoomed');
   overlay.style.display = 'flex';
+  img.classList.add('loading');
+  img.style.width = ''; img.style.height = ''; img.style.maxWidth = ''; img.style.maxHeight = '';
+  img.onload = layoutPreviewImage;
+  img.onerror = () => img.classList.remove('loading');
+  img.src = src;
+  if (img.complete && img.naturalWidth) layoutPreviewImage();
   requestAnimationFrame(() => overlay.classList.add('show'));
 }
+
+window.addEventListener('resize', () => {
+  const ov = document.getElementById('imagePreviewOverlay');
+  if (ov && ov.style.display !== 'none' && ov.classList.contains('show')) {
+    if (window.__resetImageZoom) window.__resetImageZoom();
+    layoutPreviewImage();
+  }
+});
 
 function closeImagePreview() {
   const overlay = document.getElementById('imagePreviewOverlay');
@@ -6043,11 +6107,31 @@ function setupImageZoom() {
   const ov = document.getElementById('imagePreviewOverlay');
   const img = document.getElementById('imagePreviewImg');
   if (!ov || !img) return;
-  const MAXS = 6, MINS = 1;
-  let s = 1, tx = 0, ty = 0;
+  let MAXS = 6, FILLS = 2.5; const MINS = 1;
+  window.__setZoomTargets = (mx, fl) => { MAXS = mx; FILLS = fl; };
+  const lbl = document.getElementById('zoomResetBtn');
+  let s = 1, tx = 0, ty = 0, crispT = 0;
   let raf = 0;
   const stopAnim = () => { cancelAnimationFrame(raf); img.style.transition = 'none'; };
-  const paint = () => { img.style.transform = (s === 1 && !tx && !ty) ? '' : `translate3d(${tx}px,${ty}px,0) scale(${s})`; };
+  // Pendant le geste : translate3d (fluide, GPU). Au repos : transform 2D sans will-change,
+  // pour que le navigateur redessine l'image à sa vraie résolution (netteté maximale).
+  const updUi = () => {
+    if (lbl) lbl.textContent = s <= 1.02 ? 'Ajusté' : '×' + (s < 10 ? s.toFixed(1) : Math.round(s));
+    ov.classList.toggle('zoomed', s > 1.05);
+  };
+  const paint = () => {
+    clearTimeout(crispT);
+    if (s === 1 && !tx && !ty) { img.style.transform = ''; img.style.willChange = ''; updUi(); return; }
+    img.style.willChange = 'transform';
+    img.style.transform = `translate3d(${tx}px,${ty}px,0) scale(${s})`;
+    updUi();
+    crispT = setTimeout(() => {
+      if (g) return;
+      img.style.transition = 'none';
+      img.style.willChange = 'auto';
+      img.style.transform = `translate(${tx}px,${ty}px) scale(${s})`;
+    }, img.style.transition && img.style.transition !== 'none' ? 520 : 200);
+  };
   const origin = () => { const r = ov.getBoundingClientRect(); return { x: r.left + img.offsetLeft + img.offsetWidth / 2, y: r.top + img.offsetTop + img.offsetHeight / 2, w: r.width, h: r.height }; };
   const limits = (sc) => {
     const o = origin();
@@ -6063,7 +6147,7 @@ function setupImageZoom() {
     img.style.transition = `transform ${ms}ms cubic-bezier(.2,.85,.25,1)`;
     s = ns; tx = nx; ty = ny; paint();
   };
-  window.__resetImageZoom = () => { stopAnim(); s = 1; tx = 0; ty = 0; img.style.transform = ''; img.style.transition = ''; };
+  window.__resetImageZoom = () => { stopAnim(); clearTimeout(crispT); s = 1; tx = 0; ty = 0; img.style.transform = ''; img.style.transition = ''; img.style.willChange = ''; updUi(); };
   const zoomAt = (ns, px, py, animate = true) => { // zoom en gardant le point (px,py) fixe
     const o = origin();
     const dx = px - o.x, dy = py - o.y;
@@ -6074,7 +6158,7 @@ function setupImageZoom() {
   const centerX = () => origin().x, centerY = () => origin().y;
   document.getElementById('zoomInBtn').addEventListener('click', (e) => { e.stopPropagation(); zoomAt(Math.min(MAXS, s * 1.6), centerX(), centerY()); });
   document.getElementById('zoomOutBtn').addEventListener('click', (e) => { e.stopPropagation(); zoomAt(Math.max(MINS, s / 1.6), centerX(), centerY()); });
-  document.getElementById('zoomResetBtn').addEventListener('click', (e) => { e.stopPropagation(); zoomAt(1, centerX(), centerY()); });
+  document.getElementById('zoomResetBtn').addEventListener('click', (e) => { e.stopPropagation(); if (s > 1.05) zoomAt(1, centerX(), centerY()); else zoomAt(FILLS, centerX(), centerY()); });
   ov.addEventListener('wheel', (e) => { e.preventDefault(); stopAnim(); zoomAt(Math.min(MAXS, Math.max(MINS, s * Math.exp(-e.deltaY * 0.0022))), e.clientX, e.clientY, false); }, { passive: false });
 
   // --- gestes tactiles ---
@@ -6134,7 +6218,7 @@ function setupImageZoom() {
     if (was.type === 'pan' && !was.moved && e.target === img) { // tap : double-tap = zoom au point touché
       const now = Date.now(), ct = e.changedTouches[0];
       if (now - lastTap.t < 300 && Math.hypot(ct.clientX - lastTap.x, ct.clientY - lastTap.y) < 40) {
-        zoomAt(s > 1.05 ? 1 : 2.6, ct.clientX, ct.clientY); lastTap.t = 0; return;
+        zoomAt(s > 1.05 ? 1 : FILLS, ct.clientX, ct.clientY); lastTap.t = 0; return;
       }
       lastTap = { t: now, x: ct.clientX, y: ct.clientY };
       return;
