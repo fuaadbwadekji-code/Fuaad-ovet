@@ -194,7 +194,8 @@ const DEFAULT_THEME = {
   autoBest: true,           // « Meilleures ventes » automatiques (renouvelées chaque mois)
   autoBestCount: 8,         // 3-20 : nombre de produits
   autoBestPeriod: 'prev_month', // 'prev_month' | 'current_month'
-  bigCardFit: 'cover',      // 'cover' = photo remplit la carte (rogne) · 'contain' = photo entière
+  bigCardFit: 'cover',      // (ancien réglage, ignoré)
+  bigCardFit2: 'cover',     // 'cover' = la photo REMPLIT toute la carte (défaut ; cadrez-la avec l'outil ✂️ pour ne rien perdre) · 'contain' = photo entière avec fond flou
   imageRadius: 0,          // 0-20px : arrondi des photos produit elles-mêmes
   pressScale: 8,           // 0-20 : intensité de l'effet d'appui (% de réduction)
   bgImageOpacity: 100,      // 0-100 : opacité de la photo de fond (Paris ou personnalisée)
@@ -535,7 +536,7 @@ async function loadAllData() {
     updateCartUI();
     startOrderPolling();
     computeTopSellersForCatalogue();
-    computeAutoBestSellers().then(refreshAutoBestUI);
+    computeAutoBestSellers().then(() => refreshAutoBestUI());
   } catch (e) {
     console.error('Erreur de chargement', e);
     document.getElementById('loadingState').innerHTML =
@@ -875,10 +876,12 @@ async function computeAutoBestSellers() {
     autoBestRefs = []; autoBestLabel = '';
   }
 }
-function refreshAutoBestUI() {
-  renderCategoryStrip();
-  renderGrid();
-  renderHomeTiles();
+function refreshAutoBestUI(rerender = true) {
+  if (rerender) {
+    renderCategoryStrip();
+    renderGrid();
+    renderHomeTiles();
+  }
   const info = document.getElementById('autoBestInfo');
   if (info) {
     if (theme.autoBest === false) info.textContent = 'Mode automatique désactivé : seuls les produits épinglés ⭐ à la main s\'affichent.';
@@ -983,8 +986,15 @@ function renderGrid() {
   attachCardListeners();
 }
 
-/* Aperçu en direct de la carte dans le catalogue (photo + nom + prix réels du formulaire) */
+/* Aperçu en direct de la carte dans le catalogue (photo + nom + prix réels du formulaire).
+   La structure n'est reconstruite QUE quand la taille change ; ensuite on ne touche que le texte
+   et, si besoin, la source de la photo : plus de scintillement ni de photo qui disparaît. */
+let cspRaf = 0, cspState = { cls: null, src: null };
 function renderCardSizePreview() {
+  if (cspRaf) return;
+  cspRaf = requestAnimationFrame(() => { cspRaf = 0; drawCardSizePreview(); });
+}
+function drawCardSizePreview() {
   const box = document.getElementById('cardSizePreview');
   if (!box) return;
   const size = document.getElementById('formCardSize').value;
@@ -993,23 +1003,65 @@ function renderCardSizePreview() {
   const name = (document.getElementById('formName').value || 'Nom du produit').trim();
   const price = parseFloat(document.getElementById('formPrice').value);
   const priceTxt = isNaN(price) ? '0,00 €' : fmtPrice(price);
+  const badge = (document.getElementById('formBadgeLabel').value || '').trim();
   const cls = size === 'wide' ? 'w' : size === 'tall' ? 't' : size === 'big' ? 'b' : size === 'banner' ? 'ban' : 'n';
-  const ghosts = { n: 3, w: 2, t: 2, b: 0, ban: 0 }[cls];
-  const card = cls === 'ban' ? bannerHtml(readBannerCfg(), src) : `
-    <div class="csp-card ${cls}">
-      <div class="csp-img">${src ? `<img src="${src}" alt="">` : ''}${(document.getElementById('formBadgeLabel').value || '').trim() ? `<span class="label-corner-badge">${escapeHtml(document.getElementById('formBadgeLabel').value.trim())}</span>` : ''}</div>
-      <div class="csp-foot"><b>${escapeHtml(name)}</b><span>${priceTxt}</span></div>
-    </div>`;
-  box.innerHTML = card + '<div class="csp-card ghost"></div>'.repeat(ghosts);
   const hints = {
     n: 'Taille normale : une case.',
-    w: 'Large : la photo occupe toute la largeur (2 colonnes).',
-    t: 'Haut : la photo occupe 2 cases en hauteur, à côté de 2 produits.',
-    b: 'Grand : la photo occupe 2 colonnes × 2 lignes.',
+    w: 'Large : 2 produits en largeur — la photo remplit toute la carte (forme 2:1).',
+    t: 'Haute : 2 produits en hauteur, à côté de 2 produits — la photo remplit toute la carte (forme 2:5, haute et étroite).',
+    b: 'Grande : toute la largeur, grande photo — elle remplit toute la carte (forme 7:6, presque carrée).',
     ban: 'Bannière sur 2 colonnes, tout en haut de sa catégorie. Écrivez votre texte, choisissez couleurs et tailles ci-dessous.'
   };
   const hint = document.getElementById('cardSizePreviewHint');
   if (hint) hint.textContent = hints[cls];
+  if (cls === 'ban') { // la bannière se redessine en entier (texte libre), mais au plus une fois par image
+    box.innerHTML = bannerHtml(readBannerCfg(), src);
+    cspState = { cls: 'ban', src: null };
+    const inf0 = document.getElementById('cardSizePreviewInfo'); if (inf0) inf0.textContent = '';
+    return;
+  }
+  if (cspState.cls !== cls || !box.firstElementChild) {
+    const ghosts = { n: 3, w: 2, t: 2, b: 0 }[cls];
+    box.innerHTML = `<div class="csp-card ${cls}"><div class="csp-img"><img alt="" decoding="async"><span class="label-corner-badge" style="display:none"></span></div><div class="csp-foot"><b></b><span></span></div></div>` + '<div class="csp-card ghost"></div>'.repeat(ghosts);
+    cspState = { cls, src: null, infoCls: null };
+    const im = box.querySelector('.csp-img img');
+    im.addEventListener('load', () => { // la carte « Large » prend les proportions de la photo
+      const wrap = im.parentElement;
+      wrap.style.setProperty('--img-ar', clampAspect(im.naturalWidth / im.naturalHeight).toFixed(3));
+      updateCspInfo(im);
+    });
+  }
+  const card = box.firstElementChild;
+  const im = card.querySelector('.csp-img img');
+  if (cspState.infoCls !== cls) { cspState.infoCls = cls; setTimeout(() => updateCspInfo(im), 0); }
+  if (src !== cspState.src) {
+    cspState.src = src;
+    if (src) { im.style.display = ''; im.src = src; card.querySelector('.csp-img').style.setProperty('--ph', cssUrl(src)); }
+    else { im.removeAttribute('src'); im.style.display = 'none'; card.querySelector('.csp-img').style.removeProperty('--ph'); }
+    updateCspInfo(im);
+  }
+  const bd = card.querySelector('.label-corner-badge');
+  bd.style.display = badge ? '' : 'none'; if (bd.textContent !== badge) bd.textContent = badge;
+  const b = card.querySelector('.csp-foot b'), sp = card.querySelector('.csp-foot span');
+  if (b.textContent !== name) b.textContent = name;
+  if (sp.textContent !== priceTxt) sp.textContent = priceTxt;
+}
+function updateCspInfo(im) {
+  const info = document.getElementById('cardSizePreviewInfo');
+  const cropBtn = document.getElementById('openCropBtn');
+  const size = document.getElementById('formCardSize').value;
+  const cc = CARD_CROP[size] || CARD_CROP[''];
+  if (cropBtn) cropBtn.innerHTML = '✂️ Cadrer la photo pour la carte ' + (size ? '« ' + cc.label + ' »' : 'normale');
+  if (!info) return;
+  if (!im || !im.getAttribute('src') || !im.naturalWidth) { info.textContent = ''; return; }
+  const W = im.naturalWidth, H = im.naturalHeight;
+  const base = '📐 Photo : <b>' + W + ' × ' + H + ' px</b> · ' + ipvOrientation(W, H) + ' ' + ipvRatioLabel(W, H) + (Math.min(W, H) < 500 ? ' · <em>basse définition</em>' : '');
+  if (size === 'banner') { info.innerHTML = base; return; }
+  const diff = Math.abs((W / H) / cc.r - 1);
+  const fill = !(theme && theme.bigCardFit2 === 'contain');
+  if (!size || diff < 0.12) info.innerHTML = base + (size ? '<br>✅ La photo a la bonne forme : elle remplit toute la carte, sans bande vide ni coupe.' : '');
+  else if (fill) info.innerHTML = base + '<br><em>⚠️ La carte « ' + cc.label + ' » a une forme différente (' + cc.txt + ') : les bords de la photo seront coupés.</em> Touchez <b>✂️ Cadrer</b> pour choisir vous-même la partie visible.';
+  else info.innerHTML = base + '<br>La photo est affichée entière ; des bandes floutées complètent la carte.';
 }
 (function wireCardSizePreview() {
   const hook = () => {
@@ -1166,6 +1218,49 @@ function labelBadgeHtml(p) {
   return p.badgeLabel ? `<div class="label-corner-badge">${escapeHtml(p.badgeLabel)}</div>` : '';
 }
 
+
+/* ---------- Photos des cartes Large / Haute / Grande ----------
+   La carte « Large » prend EXACTEMENT les proportions de la photo (aucune coupe,
+   aucune bande vide). « Haute » et « Grande » affichent la photo entière sur un
+   fond flou de la même photo. Les proportions déjà connues sont mémorisées pour
+   éviter tout saut de mise en page quand le catalogue est redessiné. */
+const imgAspectCache = new Map();
+const clampAspect = (r) => Math.min(2.6, Math.max(1, r));
+function cssUrl(u) { return "url('" + String(u || '').replace(/['"\\\n\r()]/g, c => encodeURIComponent(c)) + "')"; }
+function bigWrapStyle(p) {
+  if (!p || !['wide', 'tall', 'big'].includes(p.cardSize) || !p.image) return '';
+  const ar = imgAspectCache.get(p.image);
+  return ` style="--ph:${cssUrl(p.image).replace(/"/g, '&quot;')}${ar ? ';--img-ar:' + clampAspect(ar).toFixed(3) : ''}"`;
+}
+function applyBigWrapVars(wrap, p) {
+  if (!wrap) return;
+  if (['wide', 'tall', 'big'].includes(p.cardSize) && p.image) {
+    wrap.style.setProperty('--ph', cssUrl(p.image));
+    const ar = imgAspectCache.get(p.image);
+    if (ar) wrap.style.setProperty('--img-ar', clampAspect(ar).toFixed(3));
+  } else { wrap.style.removeProperty('--ph'); wrap.style.removeProperty('--img-ar'); }
+}
+// dès qu'une photo est chargée : on retient ses proportions et la carte Large s'y adapte
+document.addEventListener('load', (e) => {
+  const im = e.target;
+  if (!im || im.tagName !== 'IMG' || !im.naturalWidth) return;
+  const wrap = im.closest && im.closest('.ticket-img-wrap');
+  if (!wrap) return;
+  const src = im.getAttribute('src');
+  if (src && !imgAspectCache.has(src)) imgAspectCache.set(src, im.naturalWidth / im.naturalHeight);
+  if (wrap.closest('.ticket.size-wide, .ticket.size-tall, .ticket.size-big')) {
+    wrap.style.setProperty('--img-ar', clampAspect(im.naturalWidth / im.naturalHeight).toFixed(3));
+  }
+}, true);
+function preloadImage(url, ms = 3000) {
+  return new Promise((res) => {
+    if (!url) return res();
+    const im = new Image(); let done = false;
+    const fin = () => { if (done) return; done = true; if (im.naturalWidth) imgAspectCache.set(url, im.naturalWidth / im.naturalHeight); res(); };
+    im.onload = fin; im.onerror = fin; setTimeout(fin, ms); im.src = url;
+  });
+}
+
 function cardSizeClass(p) {
   return ['wide', 'tall', 'big'].includes(p.cardSize) ? ' size-' + p.cardSize : '';
 }
@@ -1188,7 +1283,7 @@ function productCardHtml(p, bulkEligible) {
     return `
     <div class="ticket out-of-stock${cardSizeClass(p)}" data-id="${p.id}">
       <div class="ticket-main">
-        <div class="ticket-img-wrap" data-detailid="${p.id}">
+        <div class="ticket-img-wrap" data-detailid="${p.id}"${bigWrapStyle(p)}>
           <img src="${img}" alt="${escapeHtml(p.name)}" loading="lazy" decoding="async">
           <span class="stamp">RÉF<br>${escapeHtml(p.ref)}</span>
           ${labelBadgeHtml(p)}${sizeCornerBadge}
@@ -1212,7 +1307,7 @@ function productCardHtml(p, bulkEligible) {
   return `
   <div class="ticket${cardSizeClass(p)}" data-id="${p.id}">
     <div class="ticket-main">
-      <div class="ticket-img-wrap" data-detailid="${p.id}">
+      <div class="ticket-img-wrap" data-detailid="${p.id}"${bigWrapStyle(p)}>
         <img src="${img}" alt="${escapeHtml(p.name)}" loading="lazy" decoding="async">
         <span class="stamp">RÉF<br>${escapeHtml(p.ref)}</span>
         ${labelBadgeHtml(p)}${sizeCornerBadge}
@@ -1372,6 +1467,38 @@ function attachStubListeners(stub) {
     inp.addEventListener('change', () => setCartQtyLots(inp.dataset.id, inp.value));
     inp.addEventListener('click', (e) => e.target.select());
   });
+}
+
+
+/* Après modification d'un produit : on ne reconstruit PLUS tout le catalogue.
+   - seule la taille change : on change juste la classe de la carte (la photo n'est pas touchée) ;
+   - autre changement : on remplace uniquement la carte concernée.
+   Retourne false si une reconstruction complète est nécessaire (autre catégorie, bannière…). */
+function patchEditedProductCards(prev, p) {
+  if (!prev || !p) return false;
+  const same = (k) => !!prev[k] === !!p[k];
+  if (prev.categoryId !== p.categoryId || !['featured', 'isPromo', 'isNew', 'outOfStock', 'hidden'].every(same)) return false;
+  if (isBanner(prev) || isBanner(p)) return false;
+  const els = document.querySelectorAll(`.ticket[data-id="${p.id}"]`);
+  if (!els.length) return false;
+  const onlySize = ['name', 'ref', 'price', 'image', 'unitStep', 'size', 'badgeLabel'].every(k => prev[k] === p[k]);
+  const be = getBulkEligibleCategories();
+  els.forEach(el => {
+    if (onlySize) {
+      el.classList.remove('size-wide', 'size-tall', 'size-big');
+      const sc = cardSizeClass(p).trim(); if (sc) el.classList.add(sc);
+      applyBigWrapVars(el.querySelector('.ticket-img-wrap'), p);
+    } else {
+      const tpl = document.createElement('template');
+      tpl.innerHTML = productCardHtml(p, be).trim();
+      const n = tpl.content.firstElementChild;
+      if (!n) return;
+      n.classList.add('in-view');
+      el.replaceWith(n);
+      const stub = n.querySelector('.ticket-stub'); if (stub) attachStubListeners(stub);
+    }
+  });
+  return true;
 }
 
 /* Joue une petite animation de "pop" + halo sur le bouton +, pour un
@@ -4829,8 +4956,8 @@ function applyThemeToPage() {
   r.setProperty('--label-badge-bg', hexToRgba(t.labelBadgeBg || '#B23B2E', (t.labelBadgeOpacity != null ? t.labelBadgeOpacity : 95) / 100));
   r.setProperty('--label-badge-text', t.labelBadgeText || '#FFFFFF');
   r.setProperty('--label-badge-size', `${t.labelBadgeSize != null ? t.labelBadgeSize : 11}px`);
-  r.setProperty('--bigcard-fit', t.bigCardFit === 'contain' ? 'contain' : 'cover');
-  document.documentElement.dataset.bigcardFit = t.bigCardFit === 'contain' ? 'contain' : 'cover';
+  r.setProperty('--bigcard-fit', t.bigCardFit2 === 'contain' ? 'contain' : 'cover');
+  document.documentElement.dataset.bigcardFit = t.bigCardFit2 === 'contain' ? 'contain' : 'cover';
   r.setProperty('--catnum-style', t.catNumItalic === false ? 'normal' : 'italic');
   document.documentElement.classList.toggle('catnum-off', t.catNumShow === false);
   document.documentElement.dataset.catnumPos = t.catNumPos === 'right' ? 'right' : 'left';
@@ -4983,7 +5110,7 @@ function prefillThemeControls() {
   document.getElementById('themeCatNumText').value = theme.catNumText || '#D89A2C';
   document.getElementById('themeCatNumLine').value = theme.catNumLine || '#D89A2C';
   document.getElementById('themeCatNumPos').value = theme.catNumPos === 'right' ? 'right' : 'left';
-  document.getElementById('themeBigCardFit').value = theme.bigCardFit === 'contain' ? 'contain' : 'cover';
+  document.getElementById('themeBigCardFit').value = theme.bigCardFit2 === 'contain' ? 'contain' : 'cover';
   document.getElementById('themeLabelBg').value = theme.labelBadgeBg || '#B23B2E';
   document.getElementById('themeLabelText').value = theme.labelBadgeText || '#FFFFFF';
   document.getElementById('themeLabelSize').value = theme.labelBadgeSize != null ? theme.labelBadgeSize : 11;
@@ -4998,7 +5125,7 @@ function prefillThemeControls() {
   document.getElementById('themeAutoBestCount').value = theme.autoBestCount != null ? theme.autoBestCount : 8;
   document.getElementById('valAutoBestCount').textContent = (theme.autoBestCount != null ? theme.autoBestCount : 8);
   document.getElementById('themeAutoBestPeriod').value = theme.autoBestPeriod === 'current_month' ? 'current_month' : 'prev_month';
-  refreshAutoBestUI();
+  refreshAutoBestUI(false); // simple remplissage des réglages : inutile de reconstruire tout le catalogue
   [['themeCatNumOpacity','valCatNumOpacity','catNumOpacity',90,'%'],
    ['themeCatNumLineOpacity','valCatNumLineOpacity','catNumLineOpacity',55,'%'],
    ['themeCatNumTileSize','valCatNumTileSize','catNumTileSize',15,'px'],
@@ -5087,7 +5214,7 @@ function readThemeFromControls() {
     catNumText: document.getElementById('themeCatNumText').value,
     catNumLine: document.getElementById('themeCatNumLine').value,
     catNumPos: document.getElementById('themeCatNumPos').value,
-    bigCardFit: document.getElementById('themeBigCardFit').value,
+    bigCardFit2: document.getElementById('themeBigCardFit').value,
     labelBadgeBg: document.getElementById('themeLabelBg').value,
     labelBadgeText: document.getElementById('themeLabelText').value,
     labelBadgeSize: parseFloat(document.getElementById('themeLabelSize').value),
@@ -5514,6 +5641,15 @@ function setupImageUpload() {
 /* ---------- Recadrage / ajustement manuel de la photo ----------
    Permet de zoomer et déplacer l'image existante dans un cadre carré,
    puis d'exporter le résultat comme nouvelle image du produit. */
+/* Forme exacte de la zone photo de chaque taille de carte (largeur / hauteur) et taille de l'image exportée.
+   Large = 2 produits en largeur · Haute = 2 produits en hauteur · Grande = 2 × 2. */
+const CARD_CROP = {
+  '':     { r: 1,       w: 1000, h: 1000, label: 'Normale', txt: '1:1' },
+  'wide': { r: 2,       w: 1600, h: 800,  label: 'Large',   txt: '2:1' },
+  'tall': { r: 0.4,     w: 640,  h: 1600, label: 'Haute',   txt: '2:5' },
+  'big':  { r: 7 / 6,   w: 1400, h: 1200, label: 'Grande',  txt: '7:6' },
+};
+function currentCrop() { const v = (document.getElementById('formCardSize') || {}).value; return CARD_CROP[v] || CARD_CROP['']; }
 let cropImageObj = null;
 let cropState = { scale: 1, offsetX: 0, offsetY: 0, dragging: false, lastX: 0, lastY: 0 };
 
@@ -5522,30 +5658,36 @@ function setupImageCropper() {
   const ctx = canvas.getContext('2d');
   const zoomSlider = document.getElementById('cropZoomSlider');
 
+  function setCanvasForCard() {
+    const r = currentCrop().r;
+    if (r >= 1) { canvas.width = 340; canvas.height = Math.round(340 / r); }
+    else { canvas.height = 420; canvas.width = Math.round(420 * r); }
+    canvas.style.width = canvas.width + 'px';
+  }
+  window.__setCropCanvas = setCanvasForCard;
   function drawCrop() {
     if (!cropImageObj) return;
-    const size = canvas.width; // carré
+    const cw = canvas.width, ch = canvas.height;
     ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, size, size);
-
+    ctx.fillRect(0, 0, cw, ch);
     const iw = cropImageObj.naturalWidth, ih = cropImageObj.naturalHeight;
-    const baseScale = Math.max(size / iw, size / ih); // couvre tout le cadre
+    const baseScale = Math.max(cw / iw, ch / ih); // couvre tout le cadre
     const scale = baseScale * cropState.scale;
     const drawW = iw * scale, drawH = ih * scale;
-    const drawX = (size - drawW) / 2 + cropState.offsetX;
-    const drawY = (size - drawH) / 2 + cropState.offsetY;
+    const drawX = (cw - drawW) / 2 + cropState.offsetX;
+    const drawY = (ch - drawH) / 2 + cropState.offsetY;
     ctx.drawImage(cropImageObj, drawX, drawY, drawW, drawH);
   }
 
   function clampOffsets() {
     if (!cropImageObj) return;
-    const size = canvas.width;
+    const cw = canvas.width, ch = canvas.height;
     const iw = cropImageObj.naturalWidth, ih = cropImageObj.naturalHeight;
-    const baseScale = Math.max(size / iw, size / ih);
+    const baseScale = Math.max(cw / iw, ch / ih);
     const scale = baseScale * cropState.scale;
     const drawW = iw * scale, drawH = ih * scale;
-    const maxOffsetX = Math.max(0, (drawW - size) / 2);
-    const maxOffsetY = Math.max(0, (drawH - size) / 2);
+    const maxOffsetX = Math.max(0, (drawW - cw) / 2);
+    const maxOffsetY = Math.max(0, (drawH - ch) / 2);
     cropState.offsetX = Math.max(-maxOffsetX, Math.min(maxOffsetX, cropState.offsetX));
     cropState.offsetY = Math.max(-maxOffsetY, Math.min(maxOffsetY, cropState.offsetY));
   }
@@ -5572,12 +5714,12 @@ function setupImageCropper() {
   canvas.addEventListener('touchstart', (e) => {
     const r = canvas.getBoundingClientRect();
     const t = e.touches[0];
-    pointerDown(t.clientX - r.left, t.clientY - r.top);
+    pointerDown((t.clientX - r.left) * canvas.width / r.width, (t.clientY - r.top) * canvas.height / r.height);
   }, { passive: true });
   canvas.addEventListener('touchmove', (e) => {
     const r = canvas.getBoundingClientRect();
     const t = e.touches[0];
-    pointerMove(t.clientX - r.left, t.clientY - r.top);
+    pointerMove((t.clientX - r.left) * canvas.width / r.width, (t.clientY - r.top) * canvas.height / r.height);
     e.preventDefault();
   }, { passive: false });
   canvas.addEventListener('touchend', pointerUp);
@@ -5590,12 +5732,18 @@ function setupImageCropper() {
 
   document.getElementById('openCropBtn').addEventListener('click', () => {
     if (!pendingImageData) return;
+    setCanvasForCard();
+    const cc = currentCrop();
+    const tt = document.getElementById('cropTitle'); if (tt) tt.textContent = 'Cadrer la photo — carte ' + cc.label;
+    const tx = document.getElementById('cropHelp'); if (tx) tx.textContent = cc.r === 1 ? 'Faites glisser pour déplacer, utilisez le curseur pour zoomer.' : 'Le cadre a exactement la forme de la carte « ' + cc.label + ' » : ce que vous voyez ici remplira toute la carte, sans bande vide. Glissez pour déplacer, curseur pour zoomer.';
     cropImageObj = new Image();
+    if (!/^data:/.test(pendingImageData)) cropImageObj.crossOrigin = 'anonymous';
     cropImageObj.onload = () => {
       cropState = { scale: 1, offsetX: 0, offsetY: 0, dragging: false, lastX: 0, lastY: 0 };
       zoomSlider.value = 100;
       drawCrop();
     };
+    cropImageObj.onerror = () => { showToast('⚠️ Impossible de charger cette photo pour la recadrer'); };
     cropImageObj.src = pendingImageData;
     openDrawer('cropDrawer');
   });
@@ -5605,20 +5753,21 @@ function setupImageCropper() {
   });
 
   document.getElementById('applyCropBtn').addEventListener('click', () => {
-    const outSize = 1000;
+    const cc = currentCrop();
+    const outW = cc.w, outH = cc.h;
     const outCanvas = document.createElement('canvas');
-    outCanvas.width = outSize; outCanvas.height = outSize;
+    outCanvas.width = outW; outCanvas.height = outH;
     const outCtx = outCanvas.getContext('2d');
     outCtx.fillStyle = '#ffffff';
-    outCtx.fillRect(0, 0, outSize, outSize);
+    outCtx.fillRect(0, 0, outW, outH);
 
     const iw = cropImageObj.naturalWidth, ih = cropImageObj.naturalHeight;
-    const baseScale = Math.max(outSize / iw, outSize / ih);
+    const baseScale = Math.max(outW / iw, outH / ih);
     const scale = baseScale * cropState.scale;
-    const ratio = outSize / canvas.width;
+    const ratio = outW / canvas.width;
     const drawW = iw * scale, drawH = ih * scale;
-    const drawX = (outSize - drawW) / 2 + cropState.offsetX * ratio;
-    const drawY = (outSize - drawH) / 2 + cropState.offsetY * ratio;
+    const drawX = (outW - drawW) / 2 + cropState.offsetX * ratio;
+    const drawY = (outH - drawH) / 2 + cropState.offsetY * ratio;
     outCtx.drawImage(cropImageObj, drawX, drawY, drawW, drawH);
 
     // Qualité élevée conservée : les photos sont maintenant envoyées
@@ -5626,7 +5775,8 @@ function setupImageCropper() {
     // le souci d'egress qui justifiait une compression forte est traité
     // structurellement par Storage + mise en cache navigateur, sans
     // sacrifier la netteté des photos.
-    pendingImageData = outCanvas.toDataURL('image/jpeg', 0.92);
+    try { pendingImageData = outCanvas.toDataURL('image/jpeg', 0.92); }
+    catch (err) { showToast('⚠️ Cette photo ne peut pas être recadrée ici : renvoyez-la depuis votre téléphone puis recadrez'); return; }
     document.getElementById('imagePreview').src = pendingImageData;
     document.getElementById('imagePreview').style.display = 'block';
     document.getElementById('imagePlaceholder').style.display = 'none';
@@ -5684,6 +5834,7 @@ function setupProductFormSave() {
     const btn = document.getElementById('saveProductBtn');
     btn.style.opacity = '0.6';
 
+    let savedPrev = null;
     try {
       // pendingImageData peut être soit une URL Storage déjà existante
       // (produit en cours d'édition, photo non changée), soit une image
@@ -5718,6 +5869,7 @@ function setupProductFormSave() {
           throw error;
         }
         const p = products.find(x => x.id === editingProductId);
+        savedPrev = Object.assign({}, p);
         p.cardSize = cardSize; p.badgeLabel = badgeLabel;
         p.name = name; p.ref = ref; p.price = price; p.categoryId = categoryId;
         p.image = finalImageUrl; p.unitStep = unitStep; p.unitLabel = unitLabel; p.size = size;
@@ -5752,10 +5904,15 @@ function setupProductFormSave() {
         products.push({ id: newId, ref, name, price, categoryId, image: finalImageUrl, unitStep, unitLabel, size, cardSize, badgeLabel, outOfStock, featured, isNew, isPromo, addedAt: insertPayload.added_at || null, hidden: false });
         showToast('Produit ajouté');
       }
+      // la nouvelle photo est chargée AVANT de rafraîchir la carte : elle ne disparaît plus un instant
+      if (finalImageUrl && finalImageUrl !== (savedPrev && savedPrev.image)) await preloadImage(finalImageUrl);
       closeDrawer('productFormDrawer');
       renderAdminProductList();
-      renderCategoryStrip();
-      renderGrid();
+      const editedP = editingProductId && products.find(x => x.id === editingProductId);
+      if (!(savedPrev && editedP && patchEditedProductCards(savedPrev, editedP))) {
+        renderCategoryStrip();
+        renderGrid();
+      }
     } catch (e) {
       console.error(e);
       showToast('⚠️ Erreur lors de l\'enregistrement');
@@ -5842,7 +5999,7 @@ function setupGeneralUI() {
    Aucun recadrage, aucune déformation, aucune recompression : on affiche le fichier
    d'origine, simplement mis à l'échelle pour tenir à l'écran (paysage, portrait,
    panoramique, carré…). Le zoom révèle les vrais pixels du fichier. */
-const IPV_RATIOS = [[1,1],[5,4],[4,3],[3,2],[16,9],[2,1],[3,1],[4,5],[3,4],[2,3],[9,16],[1,2],[1,3]];
+const IPV_RATIOS = [[1,1],[5,4],[4,3],[3,2],[16,9],[2,1],[3,1],[4,5],[3,4],[2,3],[9,16],[1,2],[1,3],[2,5],[5,2],[7,6]];
 function ipvRatioLabel(W, H) {
   const r = W / H;
   for (const [a, b] of IPV_RATIOS) if (Math.abs(r - a / b) / (a / b) < 0.03) return a + ':' + b;

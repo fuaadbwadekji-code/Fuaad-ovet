@@ -1940,6 +1940,39 @@ html.lock-scroll,html.lock-scroll body{overflow:hidden !important;}
 .image-preview-close{z-index:3;}
 .zoom-controls{z-index:3;}
 .zoom-controls #zoomResetBtn{width:84px;font-size:13px;font-weight:600;letter-spacing:.2px;}
+
+/* ===== Cartes Large / Haute / Grande : photo entière, proportions respectées ===== */
+.ticket.size-wide .ticket-img-wrap{aspect-ratio:var(--img-ar, 1.6);isolation:isolate;}
+.ticket.size-tall .ticket-img-wrap,.ticket.size-big .ticket-img-wrap{isolation:isolate;}
+.ticket.size-wide .ticket-img-wrap::before,.ticket.size-tall .ticket-img-wrap::before,.ticket.size-big .ticket-img-wrap::before,
+.csp-card.w .csp-img::before,.csp-card.t .csp-img::before,.csp-card.b .csp-img::before{
+  content:"";position:absolute;inset:-14px;z-index:-1;background:var(--ph) center/cover no-repeat;filter:blur(14px) saturate(1.15);opacity:.55;pointer-events:none;}
+.ticket.size-wide .ticket-img-wrap img,.ticket.size-tall .ticket-img-wrap img,.ticket.size-big .ticket-img-wrap img{object-fit:contain;padding:0;}
+html[data-bigcard-fit="cover"] .ticket.size-wide .ticket-img-wrap img,
+html[data-bigcard-fit="cover"] .ticket.size-tall .ticket-img-wrap img,
+html[data-bigcard-fit="cover"] .ticket.size-big .ticket-img-wrap img{object-fit:cover;}
+html[data-bigcard-fit="cover"] .ticket.size-wide .ticket-img-wrap::before,
+html[data-bigcard-fit="cover"] .ticket.size-tall .ticket-img-wrap::before,
+html[data-bigcard-fit="cover"] .ticket.size-big .ticket-img-wrap::before{display:none;}
+html[data-bigcard-fit="contain"] .ticket.size-wide .ticket-img-wrap img,
+html[data-bigcard-fit="contain"] .ticket.size-tall .ticket-img-wrap img,
+html[data-bigcard-fit="contain"] .ticket.size-big .ticket-img-wrap img{padding:0;}
+/* aperçu du formulaire : mêmes règles que le catalogue */
+.csp-card.w .csp-img{aspect-ratio:var(--img-ar, 1.6);flex:none;}
+.csp-card.w .csp-img,.csp-card.t .csp-img,.csp-card.b .csp-img{isolation:isolate;overflow:hidden;}
+.csp-card.w .csp-img img,.csp-card.t .csp-img img,.csp-card.b .csp-img img{object-fit:contain;}
+html[data-bigcard-fit="cover"] .csp-card.w .csp-img img,html[data-bigcard-fit="cover"] .csp-card.t .csp-img img,html[data-bigcard-fit="cover"] .csp-card.b .csp-img img{object-fit:cover;}
+html[data-bigcard-fit="cover"] .csp-card.w .csp-img::before,html[data-bigcard-fit="cover"] .csp-card.t .csp-img::before,html[data-bigcard-fit="cover"] .csp-card.b .csp-img::before{display:none;}
+.csp-card .csp-img img:not([src]){display:none;}
+.csp-info{font-size:11.5px;color:var(--ink);margin-top:5px;line-height:1.4;}
+.csp-info em{font-style:normal;color:var(--brick);font-weight:600;}
+/* rapidité : ouvrir un tiroir ne floute plus tout le catalogue (très coûteux sur iPhone) */
+.overlay{-webkit-backdrop-filter:none !important;backdrop-filter:none !important;background:var(--overlay-bg, rgba(8,12,22,0.62));}
+
+/* Cartes Large / Haute / Grande : par défaut la photo REMPLIT toute la carte (forme exacte 2:1 / 2:5 / 4:5) */
+html[data-bigcard-fit="cover"] .ticket.size-wide .ticket-img-wrap{aspect-ratio:2/1;}
+html[data-bigcard-fit="cover"] .csp-card.w .csp-img{aspect-ratio:2/1;}
+.crop-stage canvas{height:auto;}
 </style>
 </head>
 <body>
@@ -2874,8 +2907,8 @@ html.lock-scroll,html.lock-scroll body{overflow:hidden !important;}
           <div class="form-group">
             <label style="color:var(--ink);">Photo dans les grandes cartes</label>
             <select id="themeBigCardFit">
-              <option value="cover">Remplir toute la carte (la photo est rognée si besoin)</option>
-              <option value="contain">Photo entière (avec marges)</option>
+              <option value="cover">Remplir toute la carte (recommandé — cadrez vos photos avec ✂️)</option>
+              <option value="contain">Photo entière (bandes floutées si la forme ne correspond pas)</option>
             </select>
           </div>
           <div class="form-group">
@@ -3164,6 +3197,7 @@ html.lock-scroll,html.lock-scroll body{overflow:hidden !important;}
       <label>Aperçu dans le catalogue</label>
       <div class="csp-grid" id="cardSizePreview"></div>
       <div class="csp-hint" id="cardSizePreviewHint"></div>
+      <div class="csp-info" id="cardSizePreviewInfo"></div>
     </div>
     <div class="form-group">
       <label>Vente</label>
@@ -3219,11 +3253,11 @@ html.lock-scroll,html.lock-scroll body{overflow:hidden !important;}
 
 <div class="drawer" id="cropDrawer">
   <div class="drawer-header">
-    <h2>Recadrer la photo</h2>
+    <h2 id="cropTitle">Recadrer la photo</h2>
     <button class="drawer-close" data-close="cropDrawer"><svg class="ic"><use href="#ic-x"/></svg></button>
   </div>
   <div class="drawer-body">
-    <p style="font-size:13px;color:var(--cream-dim);margin-top:0;">Faites glisser pour déplacer, utilisez le curseur pour zoomer.</p>
+    <p id="cropHelp" style="font-size:13px;color:var(--ink);margin-top:0;">Faites glisser pour déplacer, utilisez le curseur pour zoomer.</p>
     <div class="crop-stage" id="cropStage">
       <canvas id="cropCanvas" width="320" height="320"></canvas>
     </div>
@@ -3243,6 +3277,6 @@ html.lock-scroll,html.lock-scroll body{overflow:hidden !important;}
 <script src="config.js"></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="app.js?v=20261127b"></script>
+<script src="app.js?v=20261128a"></script>
 </body>
 </html>
