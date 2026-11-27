@@ -173,6 +173,28 @@ const DEFAULT_THEME = {
   sizeBadgeBg: '#1B2A45',   // couleur de fond du badge de taille
   sizeBadgeText: '#D89A2C', // couleur du texte du badge de taille
   sizeBadgeBorder: '#D89A2C', // couleur de la bordure du badge de taille
+  catNumShow: true,         // afficher les numéros de catégorie
+  catNumBg: '#10192C',      // couleur de fond du numéro
+  catNumOpacity: 90,        // 10-100 : opacité du fond du numéro
+  catNumText: '#D89A2C',    // couleur du chiffre
+  catNumLine: '#D89A2C',    // couleur du petit filet sous le chiffre
+  catNumLineOpacity: 55,    // 0-100 : intensité du filet (0 = pas de filet)
+  catNumTileSize: 15,       // 10-28px : taille du chiffre dans la mosaïque
+  catNumChipSize: 11,       // 8-18px : taille du chiffre dans la barre de chips
+  catNumRadius: 12,         // 0-30px : arrondi du coin du numéro (mosaïque)
+  catNumItalic: true,       // chiffre en italique
+  catNumPos: 'left',        // 'left' | 'right' : coin de la mosaïque
+  labelBadgeBg: '#B23B2E',  // fond de l'étiquette produit (Promotion, Top fond…)
+  labelBadgeText: '#FFFFFF',// couleur du texte de l'étiquette
+  labelBadgeSize: 11,       // 9-18px : taille du texte de l'étiquette
+  labelBadgeOpacity: 95,    // 30-100 : opacité du fond de l'étiquette
+  autoPromoLabel: true,     // une étiquette contenant « promo » place le produit dans la section Promos
+  autoNew: true,            // un produit ajouté reste dans « Nouveauté » pendant X jours
+  autoNewDays: 30,          // 7-90 : durée du statut « Nouveau » automatique
+  autoBest: true,           // « Meilleures ventes » automatiques (renouvelées chaque mois)
+  autoBestCount: 8,         // 3-20 : nombre de produits
+  autoBestPeriod: 'prev_month', // 'prev_month' | 'current_month'
+  bigCardFit: 'cover',      // 'cover' = photo remplit la carte (rogne) · 'contain' = photo entière
   imageRadius: 0,          // 0-20px : arrondi des photos produit elles-mêmes
   pressScale: 8,           // 0-20 : intensité de l'effet d'appui (% de réduction)
   bgImageOpacity: 100,      // 0-100 : opacité de la photo de fond (Paris ou personnalisée)
@@ -282,6 +304,71 @@ function escapeHtml(s) {
 /* Un produit est visible dans la boutique publique seulement si :
    - il n'est pas masqué individuellement, ET
    - sa catégorie n'est pas masquée. */
+/* Bannière = « produit » photo seule : 2 colonnes, en tête de sa catégorie, sans prix ni bouton */
+function isBanner(p) { return !!p && p.cardSize === 'banner'; }
+function bannersFirst(arr) { return arr.filter(isBanner).concat(arr.filter(p => !isBanner(p))); }
+const BANNER_DEFAULTS = { title: '', sub: '', tc: '#FFFFFF', bg: '#1B2A45', ov: 35, ts: 30, ss: 14, al: 'left', va: 'center', h: 'auto', fit: 'cover', font: 'serif' };
+function parseBannerCfg(p) {
+  const s = p && p.badgeLabel;
+  if (s && s.indexOf('BNR:') === 0) { try { return Object.assign({}, BANNER_DEFAULTS, JSON.parse(s.slice(4))); } catch (e) {} }
+  return Object.assign({}, BANNER_DEFAULTS, { ov: 0 }); // ancienne bannière : photo seule
+}
+function bannerHtml(cfg, img, extra) {
+  const title = (cfg.title || '').trim(), sub = (cfg.sub || '').trim();
+  const hasText = !!(title || sub);
+  const ratio = { short: '3.2/1', medium: '2.2/1', tall: '1.5/1' }[cfg.h];
+  const hasImg = !!img;
+  const cls = ['banner-card', ratio ? 'bn-fixed' : 'bn-auto', hasImg ? '' : 'bn-noimg', hasText ? 'bn-hastext' : '', 'fit-' + (cfg.fit === 'contain' ? 'contain' : 'cover')].filter(Boolean).join(' ');
+  const st = `--bn-bg:${escapeHtml(cfg.bg)};${ratio ? 'aspect-ratio:' + ratio + ';' : ''}`;
+  const ov = Math.max(0, Math.min(80, Number(cfg.ov) || 0));
+  const fx = (t) => escapeHtml(t).replace(/\n/g, '<br>');
+  return `<div class="${cls}" style="${st}"${extra || ''}>
+    ${hasImg ? `<img class="bn-img" src="${img}" alt="" loading="lazy" decoding="async">` : ''}
+    ${hasText && hasImg && ov > 0 ? `<div class="bn-ov" style="opacity:${ov / 100}"></div>` : ''}
+    ${hasText ? `<div class="bn-text al-${cfg.al || 'left'} va-${cfg.va || 'center'} font-${cfg.font || 'serif'}" style="color:${escapeHtml(cfg.tc)}">
+      ${title ? `<div class="bn-title" style="font-size:${Number(cfg.ts) || 30}px">${fx(title)}</div>` : ''}
+      ${sub ? `<div class="bn-sub" style="font-size:${Number(cfg.ss) || 14}px">${fx(sub)}</div>` : ''}
+    </div>` : ''}
+  </div>`;
+}
+function bannerCardHtml(p) {
+  return bannerHtml(parseBannerCfg(p), p.image || '', ` data-bannerid="${p.id}" role="img" aria-label="${escapeHtml(p.name)}"`);
+}
+/* --- Éditeur de bannière dans le formulaire --- */
+const BN_IDS = ['bnTitle', 'bnSub', 'bnTextColor', 'bnBgColor', 'bnOverlay', 'bnTitleSize', 'bnSubSize', 'bnAlign', 'bnVAlign', 'bnHeight', 'bnFit', 'bnFont'];
+function readBannerCfg() {
+  const v = id => document.getElementById(id).value;
+  return { title: v('bnTitle'), sub: v('bnSub'), tc: v('bnTextColor'), bg: v('bnBgColor'), ov: +v('bnOverlay'), ts: +v('bnTitleSize'), ss: +v('bnSubSize'), al: v('bnAlign'), va: v('bnVAlign'), h: v('bnHeight'), fit: v('bnFit'), font: v('bnFont') };
+}
+function writeBannerCfg(c) {
+  const set = (id, val) => { document.getElementById(id).value = val; };
+  set('bnTitle', c.title); set('bnSub', c.sub); set('bnTextColor', c.tc); set('bnBgColor', c.bg); set('bnOverlay', c.ov);
+  set('bnTitleSize', c.ts); set('bnSubSize', c.ss); set('bnAlign', c.al); set('bnVAlign', c.va); set('bnHeight', c.h); set('bnFit', c.fit); set('bnFont', c.font);
+  document.getElementById('bnOverlayVal').textContent = c.ov + '%';
+  document.getElementById('bnTitleSizeVal').textContent = c.ts + 'px';
+  document.getElementById('bnSubSizeVal').textContent = c.ss + 'px';
+}
+function setupBannerEditor() {
+  BN_IDS.forEach(id => {
+    const el = document.getElementById(id); if (!el) return;
+    el.addEventListener('input', () => {
+      document.getElementById('bnOverlayVal').textContent = document.getElementById('bnOverlay').value + '%';
+      document.getElementById('bnTitleSizeVal').textContent = document.getElementById('bnTitleSize').value + 'px';
+      document.getElementById('bnSubSizeVal').textContent = document.getElementById('bnSubSize').value + 'px';
+      renderCardSizePreview();
+    });
+    el.addEventListener('change', renderCardSizePreview);
+  });
+}
+function applyBannerFormMode(on) {
+  const form = document.getElementById('productFormDrawer');
+  form.classList.toggle('banner-mode', on);
+  ['formRef', 'formPrice', 'formSize', 'formBadgeLabel', 'unitToggleUnit', 'outOfStockToggle', 'featuredToggle', 'newToggle', 'promoToggle'].forEach(id => {
+    const el = document.getElementById(id); if (!el) return;
+    const box = el.closest('.form-group, .bg-remove-toggle'); if (box) box.classList.toggle('banner-hide', on);
+  });
+  const nm = document.querySelector('#formName'); if (nm) { const lb = nm.closest('.form-group').querySelector('label'); if (lb) lb.textContent = on ? 'Nom interne (facultatif, non affiché)' : 'Nom du produit'; }
+}
 function isProductVisible(p) {
   if (p.hidden) return false;
   const cat = categories.find(c => c.id === p.categoryId);
@@ -293,15 +380,18 @@ function isProductVisible(p) {
 function openDrawer(id) {
   document.getElementById('overlay').classList.add('show');
   document.getElementById(id).classList.add('show');
+  syncSettingsPeek();
 }
 function closeDrawer(id) {
   document.getElementById(id).classList.remove('show');
   const anyOpen = Array.from(document.querySelectorAll('.drawer')).some(d => d.classList.contains('show'));
   if (!anyOpen) document.getElementById('overlay').classList.remove('show');
+  syncSettingsPeek();
 }
 function closeAllDrawers() {
   document.querySelectorAll('.drawer').forEach(d => d.classList.remove('show'));
   document.getElementById('overlay').classList.remove('show');
+  syncSettingsPeek();
 }
 
 /* =========================================================
@@ -367,9 +457,9 @@ function mapDbProductToLocal(p) {
   return {
     id: p.id, ref: p.ref, name: p.name, price: Number(p.price),
     categoryId: p.category_id, image: p.image, sortOrder: p.sort_order || 0,
-    unitStep: p.unit_step || 1, unitLabel: p.unit_label || '', size: p.size || '',
+    unitStep: p.unit_step || 1, unitLabel: p.unit_label || '', size: p.size || '', cardSize: p.card_size || '', badgeLabel: p.badge_label || '',
     outOfStock: !!p.out_of_stock, featured: !!p.featured,
-    hidden: !!p.hidden, isNew: !!p.is_new, isPromo: !!p.is_promo
+    hidden: !!p.hidden, isNew: !!p.is_new, isPromo: !!p.is_promo, addedAt: p.added_at || null
   };
 }
 
@@ -445,6 +535,7 @@ async function loadAllData() {
     updateCartUI();
     startOrderPolling();
     computeTopSellersForCatalogue();
+    computeAutoBestSellers().then(refreshAutoBestUI);
   } catch (e) {
     console.error('Erreur de chargement', e);
     document.getElementById('loadingState').innerHTML =
@@ -455,29 +546,50 @@ async function loadAllData() {
 /* =========================================================
    RENDU — Catégories
    ========================================================= */
+/* Barre de catégories : quand on choisit une catégorie, la puce active se
+   centre toute seule (défilement fluide) pour laisser voir — et toucher —
+   la suivante. Le défilement n'est jamais remis à zéro par un re-rendu. */
+let lastStripCategory = null;
 function renderCategoryStrip() {
   const strip = document.getElementById('catStrip');
+  const prevScroll = strip.scrollLeft;
   const visibleProducts = products.filter(isProductVisible);
   const allCount = visibleProducts.length;
   let html = `<button class="cat-chip catalogue-chip" data-action="open-catalogue">🗂️ Catalogue</button>`;
   html += `<button class="cat-chip ${activeCategory === 'all' ? 'active' : ''}" data-cat="all">Tout <span class="count">${allCount}</span></button>`;
-  const featuredCount = visibleProducts.filter(p => p.featured).length;
+  const featuredCount = featuredList(visibleProducts).length;
   if (featuredCount > 0) {
     html += `<button class="cat-chip featured-chip ${activeCategory === 'featured' ? 'active' : ''}" data-cat="featured">⭐ Meilleures ventes <span class="count">${featuredCount}</span></button>`;
   }
-  const promoCount = visibleProducts.filter(p => p.isPromo).length;
+  const promoCount = visibleProducts.filter(isPromoNow).length;
   if (promoCount > 0 && theme.showPromoSection) {
     html += `<button class="cat-chip promo-chip ${activeCategory === 'promo' ? 'active' : ''}" data-cat="promo">${escapeHtml(theme.promoLabel || '🔥 Promos')} <span class="count">${promoCount}</span></button>`;
   }
-  const newCount = visibleProducts.filter(p => p.isNew).length;
+  const newCount = visibleProducts.filter(isNewNow).length;
   if (newCount > 0 && theme.showNewSection) {
     html += `<button class="cat-chip new-chip ${activeCategory === 'new' ? 'active' : ''}" data-cat="new">${escapeHtml(theme.newLabel || '✨ Nouveauté')} <span class="count">${newCount}</span></button>`;
   }
+  let chipNum = 0;
   categories.filter(c => !c.hidden).forEach(c => {
-    const count = visibleProducts.filter(p => p.categoryId === c.id).length;
-    html += `<button class="cat-chip ${activeCategory === c.id ? 'active' : ''}" data-cat="${c.id}">${escapeHtml(c.name)} <span class="count">${count}</span></button>`;
+    const count = visibleProducts.filter(p => p.categoryId === c.id && !isBanner(p)).length;
+    // Même numérotation que la mosaïque « Catalogue » : seules les
+    // catégories qui contiennent des articles visibles sont numérotées.
+    const numHtml = count > 0 ? `<span class="chip-num">${String(++chipNum).padStart(2, '0')}</span>` : '';
+    html += `<button class="cat-chip ${count > 0 ? 'has-num' : ''} ${activeCategory === c.id ? 'active' : ''}" data-cat="${c.id}">${numHtml}${escapeHtml(c.name)} <span class="count">${count}</span></button>`;
   });
   strip.innerHTML = html;
+  strip.scrollLeft = prevScroll; // le re-rendu ne doit pas faire revenir la barre au début
+  if (lastStripCategory !== activeCategory) {
+    const firstDraw = lastStripCategory === null;
+    lastStripCategory = activeCategory;
+    const chip = strip.querySelector('.cat-chip.active');
+    if (chip) {
+      const target = chip.offsetLeft - (strip.clientWidth - chip.offsetWidth) / 2;
+      const left = Math.max(0, Math.min(target, strip.scrollWidth - strip.clientWidth));
+      if (firstDraw) strip.scrollLeft = left;
+      else strip.scrollTo({ left, behavior: 'smooth' });
+    }
+  }
   strip.querySelectorAll('.cat-chip[data-cat]').forEach(btn => {
     btn.addEventListener('click', () => {
       activeCategory = btn.dataset.cat;
@@ -658,18 +770,20 @@ function renderHomeTiles() {
   const container = document.getElementById('homeTilesContainer');
   const visibleProducts = products.filter(isProductVisible);
   let html = '';
-  const featuredCount = visibleProducts.filter(p => p.featured).length;
+  const featuredCount = featuredList(visibleProducts).length;
   if (featuredCount > 0) {
-    const sample = visibleProducts.find(p => p.featured);
+    const sample = featuredList(visibleProducts)[0];
     html += `
     <div class="home-tile featured-tile" data-cat="featured">
       <img src="${sample.image || ''}" alt="">
       <div class="tile-label">⭐ Meilleures ventes<span class="tile-count">${featuredCount} article${featuredCount > 1 ? 's' : ''}</span></div>
     </div>`;
   }
+  let tileNum = 0;
   categories.filter(cat => !cat.hidden).forEach(cat => {
-    const items = visibleProducts.filter(p => p.categoryId === cat.id);
+    const items = visibleProducts.filter(p => p.categoryId === cat.id && !isBanner(p));
     if (items.length === 0) return;
+    tileNum++;
     // Utilise la photo de couverture personnalisée si l'admin en a défini
     // une pour cette catégorie ; sinon, retombe sur la photo du premier
     // produit du rayon, comme avant.
@@ -677,6 +791,7 @@ function renderHomeTiles() {
     html += `
     <div class="home-tile" data-cat="${cat.id}">
       <img src="${coverImage || ''}" alt="">
+      <span class="tile-num">${String(tileNum).padStart(2, '0')}</span>
       <div class="tile-label">${escapeHtml(cat.name)}<span class="tile-count">${items.length} article${items.length > 1 ? 's' : ''}</span></div>
     </div>`;
   });
@@ -695,20 +810,101 @@ function renderHomeTiles() {
 /* =========================================================
    RENDU — Grille produits
    ========================================================= */
+/* =========================================================
+   MEILLEURES VENTES — manuelles (case ⭐) OU automatiques
+   En mode automatique, la liste est recalculée à partir des commandes :
+   produits les plus vendus (en unités) du mois précédent (ou du mois en
+   cours, au choix), et elle se renouvelle toute seule à chaque nouveau
+   mois. S'il n'y a encore aucune vente sur la période, on retombe sur
+   les produits cochés ⭐ à la main.
+   ========================================================= */
+/* Promo / Nouveauté AUTOMATIQUES (en plus des cases cochées à la main) :
+   - une étiquette contenant « promo » (Promo, Promotion…) = produit en promo ;
+   - un produit ajouté depuis moins de X jours (colonne added_at) = nouveau. */
+function normalizeText(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+function isPromoNow(p) {
+  if (isBanner(p)) return false;
+  if (p.isPromo) return true;
+  return theme.autoPromoLabel !== false && /promo|برومو/.test(normalizeText(p.badgeLabel));
+}
+function isNewNow(p) {
+  if (isBanner(p)) return false;
+  if (p.isNew) return true;
+  if (theme.autoNew === false || !p.addedAt) return false;
+  const days = Math.max(1, parseInt(theme.autoNewDays, 10) || 30);
+  const t = new Date(p.addedAt).getTime();
+  return !isNaN(t) && (Date.now() - t) < days * 86400000;
+}
+
+let autoBestRefs = [];       // références, classées de la plus vendue à la moins vendue
+let autoBestLabel = '';      // ex. « octobre 2026 »
+function autoBestActive() { return theme.autoBest !== false && autoBestRefs.length > 0; }
+function isFeatured(p) { return !!p.featured || (autoBestActive() && autoBestRefs.includes(p.ref)); }
+/* Produits épinglés à la main (⭐) en premier, puis le top automatique du mois. */
+function featuredList(visibleProducts) {
+  const pinned = visibleProducts.filter(p => p.featured && !isBanner(p));
+  if (!autoBestActive()) return pinned;
+  const auto = autoBestRefs.map(ref => visibleProducts.find(p => p.ref === ref)).filter(p => p && !p.featured);
+  return pinned.concat(auto);
+}
+async function computeAutoBestSellers() {
+  try {
+    if (theme.autoBest === false) { autoBestRefs = []; autoBestLabel = ''; return; }
+    const now = new Date();
+    const count = Math.max(3, Math.min(20, parseInt(theme.autoBestCount, 10) || 8));
+    const tally = (orders) => {
+      const m = new Map();
+      orders.forEach(o => (o.items || []).forEach(it => {
+        if (!it.ref) return;
+        m.set(it.ref, (m.get(it.ref) || 0) + (it.qty || 0));
+      }));
+      return Array.from(m.entries()).sort((x, y) => y[1] - x[1]);
+    };
+    let y = now.getFullYear(), mo = now.getMonth();
+    if (theme.autoBestPeriod !== 'current_month') { mo -= 1; if (mo < 0) { mo = 11; y--; } }
+    let ranked = tally(await fetchOrdersForMonth(y, mo));
+    if (ranked.length === 0 && theme.autoBestPeriod !== 'current_month') {
+      // Pas encore de ventes le mois dernier (nouveau site) : on prend le mois en cours.
+      y = now.getFullYear(); mo = now.getMonth();
+      ranked = tally(await fetchOrdersForMonth(y, mo));
+    }
+    autoBestRefs = ranked.slice(0, count).map(([ref]) => ref);
+    autoBestLabel = autoBestRefs.length ? `${MONTH_NAMES_FR[mo].toLowerCase()} ${y}` : '';
+  } catch (e) {
+    console.warn('Calcul des meilleures ventes automatiques échoué', e);
+    autoBestRefs = []; autoBestLabel = '';
+  }
+}
+function refreshAutoBestUI() {
+  renderCategoryStrip();
+  renderGrid();
+  renderHomeTiles();
+  const info = document.getElementById('autoBestInfo');
+  if (info) {
+    if (theme.autoBest === false) info.textContent = 'Mode automatique désactivé : seuls les produits épinglés ⭐ à la main s\'affichent.';
+    else if (!autoBestRefs.length) info.textContent = 'Aucune vente sur la période pour l\'instant : seuls les produits épinglés ⭐ sont affichés en attendant.';
+    else {
+      const names = autoBestRefs.map((ref, i) => { const p = products.find(x => x.ref === ref); return p ? `${i + 1}. ${p.name}` : null; }).filter(Boolean);
+      info.innerHTML = `Basé sur les ventes de <b>${autoBestLabel}</b> (+ vos produits épinglés ⭐) :<br>${names.map(escapeHtml).join('<br>')}`;
+    }
+  }
+}
+
 function getFilteredProducts() {
   let list = products.filter(isProductVisible);
   if (activeCategory === 'featured') {
-    list = list.filter(p => p.featured);
+    const _fl = featuredList(list);
+    list = _fl;
   } else if (activeCategory === 'promo') {
-    list = list.filter(p => p.isPromo);
+    list = list.filter(isPromoNow);
   } else if (activeCategory === 'new') {
-    list = list.filter(p => p.isNew);
+    list = list.filter(isNewNow);
   } else if (activeCategory !== 'all') {
-    list = list.filter(p => p.categoryId === activeCategory);
+    list = bannersFirst(list.filter(p => p.categoryId === activeCategory));
   }
   if (searchTerm.trim()) {
     const q = searchTerm.trim().toLowerCase();
-    list = list.filter(p => p.name.toLowerCase().includes(q) || p.ref.toLowerCase().includes(q));
+    list = list.filter(p => !isBanner(p) && (p.name.toLowerCase().includes(q) || p.ref.toLowerCase().includes(q)));
   }
   return list;
 }
@@ -732,13 +928,13 @@ function renderGrid() {
 
   let html = '';
   if (activeCategory === 'all' && !searchTerm.trim()) {
-    const featured = visibleProducts.filter(p => p.featured);
+    const featured = featuredList(visibleProducts);
     if (featured.length) {
-      html += `<div class="section-title featured-title">⭐ Meilleures ventes</div><div class="grid">`;
+      html += `<div class="section-title featured-title">⭐ Meilleures ventes${autoBestActive() && autoBestLabel ? ` <small class="auto-best-sub">· ${escapeHtml(autoBestLabel)}</small>` : ''}</div><div class="grid">`;
       featured.forEach(p => html += productCardHtml(p, bulkEligible));
       html += `</div>`;
     }
-    if (topSellerRefs.length > 0) {
+    if (topSellerRefs.length > 0 && !autoBestActive()) {
       const topSellers = topSellerRefs
         .map(ref => visibleProducts.find(p => p.ref === ref))
         .filter(Boolean);
@@ -748,20 +944,20 @@ function renderGrid() {
         html += `</div>`;
       }
     }
-    const promoItems = visibleProducts.filter(p => p.isPromo);
+    const promoItems = visibleProducts.filter(isPromoNow);
     if (promoItems.length && theme.showPromoSection) {
       html += `<div class="section-title promo-title">${escapeHtml(theme.promoLabel || '🔥 Promos')}</div><div class="grid">`;
       promoItems.forEach(p => html += productCardHtml(p, bulkEligible));
       html += `</div>`;
     }
-    const newOnes = visibleProducts.filter(p => p.isNew);
+    const newOnes = visibleProducts.filter(isNewNow);
     if (newOnes.length && theme.showNewSection) {
       html += `<div class="section-title new-title">${escapeHtml(theme.newLabel || '✨ Nouveauté')}</div><div class="grid">`;
       newOnes.forEach(p => html += productCardHtml(p, bulkEligible));
       html += `</div>`;
     }
     categories.filter(cat => !cat.hidden).forEach(cat => {
-      const items = visibleProducts.filter(p => p.categoryId === cat.id);
+      const items = bannersFirst(visibleProducts.filter(p => p.categoryId === cat.id));
       if (items.length === 0) return;
       html += `<div class="section-title">${escapeHtml(cat.name)}</div><div class="grid">`;
       items.forEach(p => html += productCardHtml(p, bulkEligible));
@@ -775,7 +971,7 @@ function renderGrid() {
     }
   } else if (activeCategory === 'featured') {
     html += `<div class="grid">`;
-    visibleProducts.filter(p => p.featured).forEach(p => html += productCardHtml(p, bulkEligible));
+    featuredList(visibleProducts).forEach(p => html += productCardHtml(p, bulkEligible));
     html += `</div>`;
   } else {
     html += `<div class="grid">`;
@@ -787,9 +983,197 @@ function renderGrid() {
   attachCardListeners();
 }
 
+/* Aperçu en direct de la carte dans le catalogue (photo + nom + prix réels du formulaire) */
+function renderCardSizePreview() {
+  const box = document.getElementById('cardSizePreview');
+  if (!box) return;
+  const size = document.getElementById('formCardSize').value;
+  const imgEl = document.getElementById('imagePreview');
+  const src = (imgEl && imgEl.getAttribute('src')) || '';
+  const name = (document.getElementById('formName').value || 'Nom du produit').trim();
+  const price = parseFloat(document.getElementById('formPrice').value);
+  const priceTxt = isNaN(price) ? '0,00 €' : fmtPrice(price);
+  const cls = size === 'wide' ? 'w' : size === 'tall' ? 't' : size === 'big' ? 'b' : size === 'banner' ? 'ban' : 'n';
+  const ghosts = { n: 3, w: 2, t: 2, b: 0, ban: 0 }[cls];
+  const card = cls === 'ban' ? bannerHtml(readBannerCfg(), src) : `
+    <div class="csp-card ${cls}">
+      <div class="csp-img">${src ? `<img src="${src}" alt="">` : ''}${(document.getElementById('formBadgeLabel').value || '').trim() ? `<span class="label-corner-badge">${escapeHtml(document.getElementById('formBadgeLabel').value.trim())}</span>` : ''}</div>
+      <div class="csp-foot"><b>${escapeHtml(name)}</b><span>${priceTxt}</span></div>
+    </div>`;
+  box.innerHTML = card + '<div class="csp-card ghost"></div>'.repeat(ghosts);
+  const hints = {
+    n: 'Taille normale : une case.',
+    w: 'Large : la photo occupe toute la largeur (2 colonnes).',
+    t: 'Haut : la photo occupe 2 cases en hauteur, à côté de 2 produits.',
+    b: 'Grand : la photo occupe 2 colonnes × 2 lignes.',
+    ban: 'Bannière sur 2 colonnes, tout en haut de sa catégorie. Écrivez votre texte, choisissez couleurs et tailles ci-dessous.'
+  };
+  const hint = document.getElementById('cardSizePreviewHint');
+  if (hint) hint.textContent = hints[cls];
+}
+(function wireCardSizePreview() {
+  const hook = () => {
+    const img = document.getElementById('imagePreview');
+    if (img) new MutationObserver(renderCardSizePreview).observe(img, { attributes: true, attributeFilter: ['src'] });
+    ['formName', 'formPrice', 'formBadgeLabel'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('input', renderCardSizePreview);
+    });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hook); else hook();
+})();
+
+document.addEventListener('click', (e) => {
+  const chip = e.target.closest('.lq-chip');
+  if (!chip) return;
+  e.preventDefault();
+  const input = document.getElementById('formBadgeLabel');
+  input.value = chip.dataset.label || '';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+});
+
+/* =========================================================
+   MODE ÉDITION RAPIDE (admin) — bouton ⋯ sur chaque produit du catalogue
+   Activé par l'interrupteur de l'onglet Produits. Mémorisé sur cet
+   appareil. Visible uniquement quand l'admin est déverrouillé.
+   Options : épingler dans « Meilleures ventes » · disponible / indisponible.
+   ========================================================= */
+const QUICK_EDIT_KEY = 'ovet_quick_edit';
+function quickEditEnabled() { try { return localStorage.getItem(QUICK_EDIT_KEY) === '1'; } catch (e) { return false; } }
+function applyQuickEditMode() {
+  document.documentElement.classList.toggle('quick-edit-on', !!adminUnlocked && quickEditEnabled());
+  const t = document.getElementById('quickEditToggle');
+  if (t) t.checked = quickEditEnabled();
+  if (!(adminUnlocked && quickEditEnabled())) closeQuickMenu();
+}
+function closeQuickMenu() {
+  const el = document.getElementById('quickMenuSheet');
+  const ov = document.getElementById('quickMenuOverlay');
+  if (el) el.classList.remove('show');
+  if (ov) ov.classList.remove('show');
+}
+function openQuickMenu(productId) {
+  const p = products.find(x => x.id === productId);
+  if (!p) return;
+  let ov = document.getElementById('quickMenuOverlay');
+  let sheet = document.getElementById('quickMenuSheet');
+  if (!ov) {
+    ov = document.createElement('div'); ov.id = 'quickMenuOverlay'; ov.className = 'quick-menu-overlay';
+    sheet = document.createElement('div'); sheet.id = 'quickMenuSheet'; sheet.className = 'quick-menu-sheet';
+    document.body.appendChild(ov); document.body.appendChild(sheet);
+    ov.addEventListener('click', closeQuickMenu);
+  }
+  const inAuto = autoBestActive() && autoBestRefs.includes(p.ref);
+  sheet.innerHTML = `
+    <div class="qm-head">
+      <img src="${escapeHtml(p.image || '')}" alt="">
+      <div><div class="qm-name">${escapeHtml(p.name)}</div><div class="qm-ref">Réf. ${escapeHtml(p.ref)}</div></div>
+    </div>
+    <button class="qm-btn ${p.featured ? 'on' : ''}" data-qm="featured" data-id="${p.id}">
+      <span class="qm-ico">${p.featured ? '★' : '☆'}</span>
+      <span class="qm-txt"><b>${p.featured ? 'Retirer des « Meilleures ventes »' : 'Mettre dans « Meilleures ventes »'}</b>
+      <small>${p.featured ? 'Épinglé à la main' : (inAuto ? 'Déjà dans le top automatique — épingler pour le garder' : 'Épingler ce produit en tête de la section')}</small></span>
+    </button>
+    <button class="qm-btn ${p.outOfStock ? 'warn' : ''}" data-qm="stock" data-id="${p.id}">
+      <span class="qm-ico">${p.outOfStock ? '✓' : '⊘'}</span>
+      <span class="qm-txt"><b>${p.outOfStock ? 'Remettre disponible' : 'Marquer indisponible'}</b>
+      <small>${p.outOfStock ? 'Actuellement en rupture de stock' : 'Actuellement disponible'}</small></span>
+    </button>
+    <button class="qm-close" data-qm="close">Fermer</button>`;
+  requestAnimationFrame(() => { ov.classList.add('show'); sheet.classList.add('show'); });
+}
+async function quickToggleProduct(productId, what) {
+  const p = products.find(x => x.id === productId);
+  if (!p) return;
+  const field = what === 'featured' ? 'featured' : 'out_of_stock';
+  const newVal = what === 'featured' ? !p.featured : !p.outOfStock;
+  try {
+    const { error } = await supabaseClient.from('products').update({ [field]: newVal }).eq('id', productId);
+    if (error) throw error;
+  } catch (e) {
+    console.error(e);
+    showToast('⚠️ Modification impossible');
+    return;
+  }
+  if (what === 'featured') p.featured = newVal; else p.outOfStock = newVal;
+  closeQuickMenu();
+  if (what === 'stock') {
+    // Remplace seulement les cartes de ce produit (pas de saut de défilement)
+    const bulkEligible = getBulkEligibleCategories();
+    document.querySelectorAll(`.ticket[data-id="${productId}"]`).forEach(old => {
+      const tmp = document.createElement('div');
+      tmp.innerHTML = productCardHtml(p, bulkEligible).trim();
+      const fresh = tmp.firstElementChild;
+      fresh.classList.add('in-view');
+      old.replaceWith(fresh);
+      const stub = fresh.querySelector('.ticket-stub');
+      if (stub) attachStubListeners(stub);
+    });
+    showToast(newVal ? `${p.ref} : indisponible` : `${p.ref} : disponible`);
+  } else {
+    // La section « Meilleures ventes » change de contenu : on redessine en gardant la position
+    const y = window.scrollY;
+    renderCategoryStrip(); renderGrid(); renderHomeTiles();
+    requestAnimationFrame(() => window.scrollTo(0, y));
+    showToast(newVal ? `⭐ ${p.ref} ajouté aux Meilleures ventes` : `${p.ref} retiré des Meilleures ventes`);
+  }
+}
+document.addEventListener('click', (e) => {
+  const dots = e.target.closest('.card-dots');
+  if (dots) {
+    e.preventDefault(); e.stopPropagation();
+    if (adminUnlocked && quickEditEnabled()) openQuickMenu(dots.dataset.quick);
+    return;
+  }
+  const qm = e.target.closest('[data-qm]');
+  if (qm) {
+    e.preventDefault();
+    if (qm.dataset.qm === 'close') closeQuickMenu();
+    else quickToggleProduct(qm.dataset.id, qm.dataset.qm);
+  }
+}, true);
+document.addEventListener('change', (e) => {
+  if (e.target && e.target.id === 'quickEditToggle') {
+    try { localStorage.setItem(QUICK_EDIT_KEY, e.target.checked ? '1' : '0'); } catch (err) {}
+    applyQuickEditMode();
+    showToast(e.target.checked ? '✓ Mode édition rapide activé (⋯ sur chaque produit)' : 'Mode édition rapide désactivé');
+  }
+});
+
+/* Sélecteur visuel « Taille dans le catalogue » du formulaire produit */
+function setFormCardSize(val) {
+  const input = document.getElementById('formCardSize');
+  if (!input) return;
+  input.value = ['wide', 'tall', 'big', 'banner'].includes(val) ? val : '';
+  document.querySelectorAll('#cardSizePicker .cs-opt').forEach(b => {
+    b.classList.toggle('active', b.dataset.size === input.value);
+  });
+  applyBannerFormMode(input.value === 'banner');
+  renderCardSizePreview();
+}
+document.addEventListener('click', (e) => {
+  const opt = e.target.closest('#cardSizePicker .cs-opt');
+  if (opt) { e.preventDefault(); setFormCardSize(opt.dataset.size); }
+});
+
+/* Taille d'affichage d'une carte dans le catalogue :
+   '' = normale · 'wide' = 2 colonnes · 'tall' = 2 lignes · 'big' = 2×2 */
+function quickDotsHtml(p) {
+  return `<button type="button" class="card-dots" data-quick="${p.id}" aria-label="Options rapides"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>`;
+}
+
+function labelBadgeHtml(p) {
+  return p.badgeLabel ? `<div class="label-corner-badge">${escapeHtml(p.badgeLabel)}</div>` : '';
+}
+
+function cardSizeClass(p) {
+  return ['wide', 'tall', 'big'].includes(p.cardSize) ? ' size-' + p.cardSize : '';
+}
+
 function productCardHtml(p, bulkEligible) {
+  if (isBanner(p)) return bannerCardHtml(p);
   const qty = cart[p.id] || 0; // en unités réelles
-  const lots = p.unitStep > 1 ? Math.round(qty / p.unitStep) : qty;
+  const lots = qty > 0 ? (p.unitStep > 1 ? Math.max(1, Math.round(qty / p.unitStep)) : qty) : 0; // qty partielle (ex. 2 sur un lot de 5) compte comme 1 : la carte doit afficher la quantité, pas « + »
   const img = p.image || '';
   const unitTag = p.unitStep > 1 ? `<span class="t-unit">📦 Lot de ${p.unitStep}</span>` : '';
   const sizeCornerBadge = p.size ? `<div class="size-corner-badge">${escapeHtml(p.size)}</div>` : '';
@@ -802,13 +1186,14 @@ function productCardHtml(p, bulkEligible) {
 
   if (p.outOfStock) {
     return `
-    <div class="ticket out-of-stock" data-id="${p.id}">
+    <div class="ticket out-of-stock${cardSizeClass(p)}" data-id="${p.id}">
       <div class="ticket-main">
         <div class="ticket-img-wrap" data-detailid="${p.id}">
-          <img src="${img}" alt="${escapeHtml(p.name)}" loading="lazy">
+          <img src="${img}" alt="${escapeHtml(p.name)}" loading="lazy" decoding="async">
           <span class="stamp">RÉF<br>${escapeHtml(p.ref)}</span>
-          ${sizeCornerBadge}
+          ${labelBadgeHtml(p)}${sizeCornerBadge}
           <div class="stock-banner">Rupture de stock</div>
+          ${quickDotsHtml(p)}
         </div>
         <div class="ticket-body">
           <div class="t-name">${escapeHtml(p.name)}</div>
@@ -825,12 +1210,13 @@ function productCardHtml(p, bulkEligible) {
   }
 
   return `
-  <div class="ticket" data-id="${p.id}">
+  <div class="ticket${cardSizeClass(p)}" data-id="${p.id}">
     <div class="ticket-main">
       <div class="ticket-img-wrap" data-detailid="${p.id}">
-        <img src="${img}" alt="${escapeHtml(p.name)}" loading="lazy">
+        <img src="${img}" alt="${escapeHtml(p.name)}" loading="lazy" decoding="async">
         <span class="stamp">RÉF<br>${escapeHtml(p.ref)}</span>
-        ${sizeCornerBadge}
+        ${labelBadgeHtml(p)}${sizeCornerBadge}
+        ${quickDotsHtml(p)}
       </div>
       <div class="ticket-body">
         <div class="t-name">${escapeHtml(p.name)}</div>
@@ -928,7 +1314,7 @@ function observeCardsForScrollReveal(selector) {
    pour un produit donné, identique à ce que produit productCardHtml(). */
 function ticketStubInnerHtml(p) {
   const qty = cart[p.id] || 0;
-  const lots = p.unitStep > 1 ? Math.round(qty / p.unitStep) : qty;
+  const lots = qty > 0 ? (p.unitStep > 1 ? Math.max(1, Math.round(qty / p.unitStep)) : qty) : 0; // qty partielle (ex. 2 sur un lot de 5) compte comme 1 : la carte doit afficher la quantité, pas « + »
   const bulkEligible = getBulkEligibleCategories();
   const effectivePrice = getEffectivePrice(p, bulkEligible);
   const isBulk = effectivePrice !== p.price;
@@ -1014,7 +1400,7 @@ function openProductDetail(id) {
   if (!p) return;
 
   const qty = cart[p.id] || 0;
-  const lots = p.unitStep > 1 ? Math.round(qty / p.unitStep) : qty;
+  const lots = qty > 0 ? (p.unitStep > 1 ? Math.max(1, Math.round(qty / p.unitStep)) : qty) : 0; // qty partielle (ex. 2 sur un lot de 5) compte comme 1 : la carte doit afficher la quantité, pas « + »
   const bulkEligible = getBulkEligibleCategories();
   const effectivePrice = getEffectivePrice(p, bulkEligible);
   const isBulk = effectivePrice !== p.price;
@@ -1034,6 +1420,8 @@ function openProductDetail(id) {
     ${p.outOfStock ? `<div class="stock-label" style="margin-top:8px;">Rupture de stock — indisponible</div>` : ''}
   `;
 
+  const _dw = body.querySelector('.ticket-img-wrap');
+  if (_dw && p.image) { _dw.classList.add('zoomable'); _dw.addEventListener('click', () => openImagePreview(p.image, p.name, p.ref)); }
   const footer = document.getElementById('productDetailFooter');
   if (p.outOfStock) {
     footer.innerHTML = `<button class="btn-secondary" disabled style="opacity:0.5;">Indisponible</button>`;
@@ -1164,7 +1552,7 @@ function cartTotal() {
       // affiché corresponde à "combien de produits différents tu as
       // pris", et non à la quantité physique totale.
       const step = p.unitStep || 1;
-      count += step > 1 ? Math.round(qty / step) : qty;
+      count += step > 1 ? Math.max(1, Math.round(qty / step)) : qty;
     }
   });
   return { total, count, bulkEligible };
@@ -1186,6 +1574,7 @@ function updateCartUI() {
   document.getElementById('cartFabCount').textContent = count + (count === 1 ? ' article' : ' articles');
   document.getElementById('cartFabTotal').textContent = fmtPrice(total);
   renderCartDrawer();
+  refreshEditBanner();
 }
 
 function renderCartDrawer() {
@@ -1236,8 +1625,10 @@ function renderCartDrawer() {
     if (!p) return;
     const qty = cart[id];
     const step = p.unitStep || 1;
-    const lots = step > 1 ? Math.round(qty / step) : qty;
-    const lotLabel = step > 1 ? `${lots} lot${lots > 1 ? 's' : ''} de ${step} (${qty} unités)` : `${qty}`;
+    const lots = step > 1 ? Math.max(1, Math.round(qty / step)) : qty;
+    const lotLabel = step > 1
+      ? (qty % step === 0 ? `${lots} lot${lots > 1 ? 's' : ''} de ${step} (${qty} unités)` : `${qty} unité${qty > 1 ? 's' : ''} (lot de ${step})`)
+      : `${qty}`;
     const effectivePrice = getEffectivePrice(p, bulkEligible);
     const isBulk = effectivePrice !== p.price;
     html += `
@@ -1392,6 +1783,7 @@ function resetSignaturePad() {
 function setupCheckout() {
   document.getElementById('checkoutBtn').addEventListener('click', () => {
     if (Object.keys(cart).length === 0) return;
+    if (editingOrder) { saveEditedOrder(); return; }
     closeDrawer('cartDrawer');
     setTimeout(() => {
       openDrawer('checkoutDrawer');
@@ -1485,6 +1877,7 @@ function setupCheckout() {
   document.getElementById('clearCartBtn').addEventListener('click', () => {
     if (Object.keys(cart).length === 0) return;
     if (!confirm('Vider le panier ?')) return;
+    editingOrder = null;
     cart = {};
     updateCartUI();
     renderGrid();
@@ -1538,6 +1931,9 @@ let monthRevenueRunningTotal = 0; // approximation locale, voir checkForCelebrat
    simple plutôt qu'un aller-retour serveur, car l'effet est cosmétique
    et non critique). N'est jamais visible côté client. */
 function checkForCelebrationTriggers(totalWithTva) {
+  // (désactivé à la demande de Fuaad) plus de message « Première commande du jour »
+  // ni de palier « X € ce mois-ci » après une commande.
+  return;
   if (!adminUnlocked) return;
 
   const todayStr = new Date().toDateString();
@@ -1578,6 +1974,65 @@ function hideCelebrationModal() {
   document.getElementById('celebrationOverlay').classList.remove('show');
 }
 
+
+/* =========================================================
+   MODE HORS LIGNE — commandes mises en attente puis envoyées au retour d'Internet
+   ========================================================= */
+const PENDING_KEY = 'ovet_pending_orders';
+function getPendingOrders() { try { return JSON.parse(localStorage.getItem(PENDING_KEY) || '[]'); } catch (e) { return []; } }
+function setPendingOrders(l) { try { localStorage.setItem(PENDING_KEY, JSON.stringify(l)); } catch (e) {} updateOfflinePill(); }
+function updateOfflinePill() {
+  let pill = document.getElementById('offlinePill');
+  if (!pill) { pill = document.createElement('div'); pill.id = 'offlinePill'; pill.className = 'offline-pill'; document.body.appendChild(pill); }
+  const n = getPendingOrders().length;
+  const off = !navigator.onLine;
+  pill.textContent = off ? `📴 Hors ligne${n ? ' · ' + n + ' commande' + (n > 1 ? 's' : '') + ' en attente' : ''}` : (n ? `⏳ Envoi de ${n} commande${n > 1 ? 's' : ''}…` : '');
+  pill.classList.toggle('show', off || n > 0);
+}
+async function syncPendingOrders() {
+  if (!navigator.onLine || syncPendingOrders.running) return;
+  let list = getPendingOrders(); if (!list.length) { updateOfflinePill(); return; }
+  syncPendingOrders.running = true;
+  try {
+    for (const o of list.slice()) {
+      const fresh = await supabaseClient.from('settings').select('next_order_number, commission_ledger').eq('id', 1).single();
+      if (fresh.error) throw fresh.error;
+      const num = fresh.data.next_order_number || 1;
+      const orderNumber = String(num);
+      const { data: ins, error } = await supabaseClient.from('orders').insert({
+        order_number: orderNumber, client_name: o.clientName, shop_name: o.shopName || null, items: o.items,
+        total: o.total, tva: o.tva, total_with_tva: o.totalWithTva, status: 'nouvelle',
+        created_at: o.at, ...(o.note ? { notes: o.note } : {})
+      }).select().single();
+      if (error) throw error;
+      const led = Array.isArray(fresh.data.commission_ledger) ? fresh.data.commission_ledger : [];
+      const ci = calculateOrderCommission({ shop_name: o.shopName, total_with_tva: o.totalWithTva });
+      led.push({ orderId: ins.id, orderNumber, clientName: o.clientName, shopName: o.shopName, amount: ci.amount, rate: ci.rate, createdAt: o.at });
+      await supabaseClient.from('settings').update({ next_order_number: num + 1, commission_ledger: led }).eq('id', 1);
+      settings.next_order_number = num + 1; commissionLedger = led;
+      sendOrderNotificationEmail(orderNumber, o.clientName, o.shopName, o.items, o.totalWithTva);
+      sendPhoneNotification(`🛍️ Commande n°${orderNumber} (envoyée après coupure)`, `${o.clientName}${o.shopName ? ' — ' + o.shopName : ''}\n${fmtPrice(o.totalWithTva)} TTC`);
+      list = getPendingOrders().filter(x => x.at !== o.at); setPendingOrders(list);
+      showToast(`✓ Commande n°${orderNumber} envoyée`);
+    }
+  } catch (e) { console.error('Synchronisation en attente', e); }
+  finally { syncPendingOrders.running = false; updateOfflinePill(); }
+}
+function setupOfflineMode() {
+  updateOfflinePill();
+  window.addEventListener('online', () => { updateOfflinePill(); setTimeout(syncPendingOrders, 800); });
+  window.addEventListener('offline', updateOfflinePill);
+  if (navigator.onLine) setTimeout(syncPendingOrders, 3000);
+  if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+}
+function queueOfflineOrder(clientName, shopName, items, total, tva, totalWithTva, note) {
+  const list = getPendingOrders();
+  list.push({ clientName, shopName: shopName || null, items, total, tva: +tva.toFixed(2), totalWithTva: +totalWithTva.toFixed(2), note: note || '', at: new Date().toISOString() });
+  setPendingOrders(list);
+}
+
 async function submitOrder(clientName, shopName) {
   const { total, count, bulkEligible } = cartTotal();
   const tva = total * TVA_RATE;
@@ -1589,9 +2044,22 @@ async function submitOrder(clientName, shopName) {
     return { ref: p.ref, name: p.name, qty, price: price, lineTotal: +(price * qty).toFixed(2) };
   });
 
+  const orderNoteText = (document.getElementById('orderNoteInput')?.value || '').trim();
   const btn = document.getElementById('confirmOrderBtn');
   btn.style.opacity = '0.6';
 
+  const finishPending = () => {
+    queueOfflineOrder(clientName, shopName, items, total, tva, totalWithTva, orderNoteText);
+    document.getElementById('successOrderNum').textContent = 'Commande enregistrée — envoi dès le retour d\'Internet';
+    cart = {}; updateCartUI(); renderGrid();
+    document.getElementById('clientNameInput').value = ''; document.getElementById('clientShopInput').value = '';
+    const _n2 = document.getElementById('orderNoteInput'); if (_n2) _n2.value = '';
+    prefilledClientName = null; prefilledClientShop = null;
+    sessionStorage.removeItem('prefilled_client_name'); sessionStorage.removeItem('prefilled_client_shop');
+    closeDrawer('checkoutDrawer'); setTimeout(() => openDrawer('orderSuccessDrawer'), 200);
+    btn.style.opacity = '1';
+  };
+  if (!navigator.onLine) { finishPending(); return; }
   try {
     // numéro de commande séquentiel atomique
     const orderNumber = String(settings.next_order_number || 1);
@@ -1604,7 +2072,8 @@ async function submitOrder(clientName, shopName) {
       total: total,
       tva: +tva.toFixed(2),
       total_with_tva: +totalWithTva.toFixed(2),
-      status: 'nouvelle'
+      status: 'nouvelle',
+      ...(orderNoteText ? { notes: orderNoteText } : {})
     }).select().single();
     if (insertError) throw insertError;
 
@@ -1616,6 +2085,7 @@ async function submitOrder(clientName, shopName) {
     settings.next_order_number = (settings.next_order_number || 1) + 1;
 
     sendOrderNotificationEmail(orderNumber, clientName, shopName, items, totalWithTva);
+    sendPhoneNotification(`🛍️ Nouvelle commande n°${orderNumber}`, `${clientName}${shopName ? ' — ' + shopName : ''}\n${count} article${count > 1 ? 's' : ''} · ${fmtPrice(totalWithTva)} TTC`);
 
     // Inscrit cette commande dans le journal permanent des
     // notifications, qu'elle vienne d'un client en ligne ou de
@@ -1656,6 +2126,7 @@ async function submitOrder(clientName, shopName) {
     renderGrid();
     document.getElementById('clientNameInput').value = '';
     document.getElementById('clientShopInput').value = '';
+    const _n = document.getElementById('orderNoteInput'); if (_n) _n.value = '';
     // Une commande confirmée "consomme" le client pré-rempli : on ne
     // veut surtout pas que le client suivant hérite silencieusement du
     // même nom si Fuaad oublie de relancer la fenêtre d'accueil.
@@ -1667,6 +2138,7 @@ async function submitOrder(clientName, shopName) {
     setTimeout(() => openDrawer('orderSuccessDrawer'), 200);
   } catch (e) {
     console.error(e);
+    if (!navigator.onLine || /fetch|network|load failed/i.test(String(e && e.message))) { finishPending(); return; }
     showToast('⚠️ Erreur lors de l\'envoi de la commande');
   } finally {
     btn.style.opacity = '1';
@@ -1849,6 +2321,8 @@ function hideMonthlyAwardModal() {
 
 function unlockAdminPanel() {
   adminUnlocked = true;
+  setTimeout(() => { try { maybeAutoBackup(); } catch (e) {} }, 1500);
+  applyQuickEditMode();
   saveAdminUnlockState(true);
   document.getElementById('adminLockScreen').style.display = 'none';
   document.getElementById('adminPanel').style.display = 'block';
@@ -1861,7 +2335,7 @@ function unlockAdminPanel() {
   prefillThemeControls();
   const dateEl = document.getElementById('adminSignatureDate');
   if (dateEl) dateEl.textContent = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
-  checkMonthlyAward();
+  // (désactivé à la demande de Fuaad) checkMonthlyAward();  // certificat « Wosam du mois »
   loadAllClients().then(() => {
     // Si un client a déjà été sélectionné dans cette session (le
     // commerçant a rafraîchi la page par erreur), on le restaure
@@ -1871,10 +2345,9 @@ function unlockAdminPanel() {
     if (savedName) {
       prefilledClientName = savedName;
       prefilledClientShop = savedShop || '';
-      showToast(`✓ Client restauré : ${savedName}`);
-    } else {
-      showClientPromptModal();
     }
+    // (désactivé à la demande de Fuaad) plus de fenêtre « Pour qui aujourd'hui ? »
+    // à l'ouverture de l'admin : le client se saisit au moment de la commande.
   });
 }
 
@@ -1907,11 +2380,117 @@ function setupAdminLock() {
   });
 }
 
+
+/* =========================================================
+   ADMIN — Réglages en sections repliables + bouton « haut de page »
+   (plus besoin de défiler jusqu'en bas : on ouvre la section voulue)
+   ========================================================= */
+function buildAccordion(container, titleSel, opts = {}) {
+  const kids = Array.from(container.children);
+  const stopAt = opts.stopIds ? kids.findIndex(k => opts.stopIds.includes(k.id)) : -1;
+  const work = stopAt >= 0 ? kids.slice(0, stopAt) : kids;
+  const isTitle = el => el.matches && el.matches(titleSel);
+  let current = null, first = true;
+  work.forEach(el => {
+    if (isTitle(el)) {
+      const det = document.createElement('details');
+      det.className = 'adm-acc' + (opts.nested ? ' nested' : '');
+      if (first && opts.openFirst) det.open = true;
+      first = false;
+      const sum = document.createElement('summary');
+      sum.innerHTML = `<span class="acc-title">${el.innerHTML}</span><span class="acc-chev">›</span>`;
+      const body = document.createElement('div'); body.className = 'adm-acc-body';
+      det.appendChild(sum); det.appendChild(body);
+      container.insertBefore(det, el);
+      el.remove();
+      current = body;
+    } else if (current) {
+      current.appendChild(el);
+    }
+  });
+}
+function setupAdminSettingsAccordion() {
+  const tab = document.getElementById('tabSettings');
+  if (!tab || tab.dataset.acc) return;
+  tab.dataset.acc = '1';
+  // 1) sections de niveau 1 : Apparence / Coordonnées / Sécurité / Apparence du site
+  const box = tab.querySelector('.theme-settings-box');
+  if (box) {
+    buildAccordion(box, '.theme-group-title', { nested: true, openFirst: false, stopIds: ['saveThemeBtn'] });
+    // boutons enregistrer/annuler : barre collante en bas
+    const bar = document.createElement('div'); bar.className = 'theme-save-bar';
+    ['saveThemeBtn', 'resetThemeBtn'].forEach(id => { const b = document.getElementById(id); if (b) { b.removeAttribute('style'); bar.appendChild(b); } });
+    box.appendChild(bar);
+  }
+  buildAccordion(tab, '.admin-section-label', { openFirst: false, stopIds: ['adminLogoutBtn'] });
+}
+function setupAdminBackToTop() {
+  const body = document.querySelector('#adminDrawer .drawer-body');
+  if (!body || document.getElementById('adminTopBtn')) return;
+  const b = document.createElement('button');
+  b.id = 'adminTopBtn'; b.className = 'admin-top-btn'; b.setAttribute('aria-label', 'Haut de page'); b.textContent = '↑';
+  document.getElementById('adminDrawer').appendChild(b);
+  b.addEventListener('click', () => body.scrollTo({ top: 0, behavior: 'smooth' }));
+  body.addEventListener('scroll', () => b.classList.toggle('show', body.scrollTop > 400), { passive: true });
+}
+
+
+/* =========================================================
+   ADMIN — Réglages avec APERÇU EN DIRECT du site
+   Dans l'onglet Réglages, le panneau devient une feuille en bas de
+   l'écran : le site reste visible au-dessus et chaque changement
+   (thème, nom, sous-titre, logo…) s'y voit immédiatement.
+   ========================================================= */
+let settingsPeekFull = false;
+function syncSettingsPeek() {
+  const dr = document.getElementById('adminDrawer');
+  if (!dr) return;
+  const active = document.querySelector('.tab-btn.active');
+  const on = dr.classList.contains('show') && active && active.dataset.tab === 'settings' && !settingsPeekFull;
+  const wasOn = dr.classList.contains('settings-peek');
+  dr.classList.toggle('settings-peek', !!on);
+  dr.classList.toggle('settings-peek-full', dr.classList.contains('show') && active && active.dataset.tab === 'settings' && settingsPeekFull);
+  document.getElementById('overlay').classList.toggle('peek-hidden', !!on);
+  const anyDrawer = Array.from(document.querySelectorAll('.drawer.show')).length > 0;
+  document.documentElement.classList.toggle('lock-scroll', anyDrawer && !on && !dr.classList.contains('settings-peek'));
+  const handle = document.getElementById('peekHandle');
+  if (handle) {
+    const inSettings = dr.classList.contains('show') && active && active.dataset.tab === 'settings';
+    handle.style.display = inSettings ? 'flex' : 'none';
+    handle.querySelector('.ph-act').textContent = settingsPeekFull ? '▼ Voir le site' : '▲ Agrandir';
+  }
+  if (on && !wasOn) { try { window.scrollTo({ top: 0 }); } catch (e) {} }
+  if (!on && wasOn) applyBrandingToPage(); // annule les textes d'essai non enregistrés
+}
+function setupSettingsPeek() {
+  const dr = document.getElementById('adminDrawer');
+  const h = document.createElement('button');
+  h.id = 'peekHandle'; h.className = 'peek-handle'; h.style.display = 'none';
+  h.innerHTML = '<span>👁 Aperçu en direct du site</span><span class="ph-act">▲ Agrandir</span>';
+  dr.insertBefore(h, dr.firstChild);
+  h.innerHTML = '<span>👁 Aperçu en direct</span><span style="display:flex;gap:6px;align-items:center;"><span class="ph-act">▲ Agrandir</span><span class="ph-close" role="button" aria-label="Fermer">✕</span></span>';
+  h.addEventListener('click', (e) => {
+    if (e.target.closest('.ph-close')) { closeDrawer('adminDrawer'); return; }
+    settingsPeekFull = !settingsPeekFull; syncSettingsPeek();
+  });
+  // texte d'essai en direct
+  const nm = document.getElementById('settingShopName'), sb = document.getElementById('settingSubtitle');
+  nm.addEventListener('input', () => { document.getElementById('shopNameDisplay').textContent = nm.value.trim() || 'Souvenirs de Paris'; });
+  sb.addEventListener('input', () => { const el = document.getElementById('shopSubtitleDisplay'); if (el) el.textContent = sb.value.trim() || 'Souvenirs de Paris'; });
+}
+
 function setupAdminTabs() {
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
+      try {
+        const row = btn.parentElement;
+        row.scrollTo({ left: btn.offsetLeft - (row.clientWidth - btn.offsetWidth) / 2, behavior: 'smooth' });
+        const body = document.querySelector('#adminDrawer .drawer-body'); if (body) body.scrollTop = 0;
+      } catch (e) {}
+      setTimeout(syncSettingsPeek, 0);
+      if (btn.dataset.tab === 'settings') { renderBackupList(); const ni = document.getElementById('ntfyTopicInput'); if (ni && document.activeElement !== ni) ni.value = (theme && theme.ntfyTopic) || ''; }
       ['orders', 'products', 'categories', 'notifications', 'commissions', 'ventes', 'vip', 'carte', 'reorganiser', 'clients', 'settings'].forEach(t => {
         const panel = document.getElementById('tab' + capitalize(t));
         if (t === btn.dataset.tab) {
@@ -1984,53 +2563,72 @@ async function refreshAdminProducts() {
 /* =========================================================
    ADMIN — Commandes
    ========================================================= */
-/* Texte affiché sur le bouton de commission d'une commande : reflète
-   le taux réellement figé dans le registre permanent s'il existe déjà
-   une entrée pour cette commande, sinon le taux qui serait appliqué
-   automatiquement par défaut (avant toute bascule manuelle). */
+/* Texte COMPACT du bouton de commission : « 2% · 3,20 € ». */
 function getCommissionBadgeText(order) {
   const entry = commissionLedger.find(e => String(e.orderId) === String(order.id));
-  if (entry) return `${entry.rate}% — ${fmtPrice(entry.amount)} (toucher pour changer)`;
+  if (entry) return `${entry.rate}% · ${fmtPrice(entry.amount)}`;
   const { rate } = calculateOrderCommission(order);
-  return `${rate}% (taux par défaut — toucher pour fixer)`;
+  return `${rate}%`;
 }
 
-/* Bascule manuellement le taux de commission d'UNE commande précise
-   entre 2% et 0,5%, indépendamment du nom du magasin — exactement la
-   fonctionnalité demandée : Fuaad choisit lui-même le taux d'une
-   commande en particulier d'un simple geste. Met à jour (ou crée s'il
-   n'existait pas encore) l'entrée correspondante dans le registre
-   permanent des commissions, recalculée sur le Sous-total HT. */
-async function toggleOrderCommissionRate(orderId, montantHT, shopName) {
+/* Bascule le taux de commission d'UNE commande entre 2% et 0,5%.
+   Mise à jour INSTANTANÉE du bouton ; l'enregistrement part en arrière-plan. */
+function toggleOrderCommissionRate(orderId, montantHT, shopName) {
   const existingIdx = commissionLedger.findIndex(e => String(e.orderId) === String(orderId));
   const currentRate = existingIdx >= 0 ? commissionLedger[existingIdx].rate : calculateOrderCommission({ shop_name: shopName, total: montantHT }).rate;
   const newRate = currentRate === 2 ? 0.5 : 2;
   const newAmount = +(montantHT * newRate / 100).toFixed(2);
-
   if (existingIdx >= 0) {
     commissionLedger[existingIdx].rate = newRate;
     commissionLedger[existingIdx].amount = newAmount;
   } else {
-    // Commande passée avant la mise en place du registre permanent :
-    // on crée son entrée maintenant, avec le taux choisi ici.
-    commissionLedger.push({
-      orderId, orderNumber: '?', clientName: '', shopName,
-      amount: newAmount, rate: newRate, createdAt: new Date().toISOString()
-    });
+    commissionLedger.push({ orderId, orderNumber: '?', clientName: '', shopName, amount: newAmount, rate: newRate, createdAt: new Date().toISOString() });
   }
-
-  try {
-    await supabaseClient.from('settings').update({ commission_ledger: commissionLedger }).eq('id', 1);
-    showToast(`✓ Commission fixée à ${newRate}% (${fmtPrice(newAmount)})`);
-  } catch (e) {
-    console.error(e);
-    showToast('⚠️ Erreur lors de l\'enregistrement');
-  }
-  // Mise à jour ciblée du seul bouton concerné — jamais un
-  // ré-affichage complet de la liste, qui ferait sauter le défilement
-  // en haut de page et donnerait l'impression que rien ne change.
   const btn = document.querySelector(`[data-commission-order-id="${orderId}"]`);
-  if (btn) btn.textContent = `${newRate}% — ${fmtPrice(newAmount)} (toucher pour changer)`;
+  if (btn) btn.textContent = `${newRate}% · ${fmtPrice(newAmount)}`;
+  supabaseClient.from('settings').update({ commission_ledger: commissionLedger }).eq('id', 1)
+    .then(r => { if (r && r.error) showToast('⚠️ Commission non enregistrée'); })
+    .catch(() => showToast('⚠️ Commission non enregistrée'));
+}
+
+/* ---------- Liste des commandes : filtre par statut + séparateurs de semaine ---------- */
+let adminOrdersCache = [];
+let orderStatusFilter = 'all';
+
+function weekStartOf(d) {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const day = (x.getDay() + 6) % 7; // lundi = 0
+  x.setDate(x.getDate() - day);
+  return x;
+}
+function weekLabel(start) {
+  const end = new Date(start); end.setDate(end.getDate() + 6);
+  const f = (d, withYear) => d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + (withYear ? ' ' + d.getFullYear() : '');
+  const thisWeek = weekStartOf(new Date()).getTime() === start.getTime();
+  return `${thisWeek ? 'Cette semaine · ' : ''}${f(start, false)} → ${f(end, true)}`;
+}
+function copyTextSync(text) {
+  // Synchrone (dans le geste du doigt) → fiable sur iPhone/Safari
+  let ok = false;
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px;';
+    document.body.appendChild(ta);
+    ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+    ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+  } catch (e) { ok = false; }
+  if (!ok && navigator.clipboard) { navigator.clipboard.writeText(text).catch(() => {}); ok = true; }
+  return ok;
+}
+function updateOrderFilterUI() {
+  const counts = { all: adminOrdersCache.length, nouvelle: 0, en_cours: 0, terminee: 0 };
+  adminOrdersCache.forEach(o => { if (counts[o.status] != null) counts[o.status]++; });
+  document.querySelectorAll('#orderStatusFilter [data-f]').forEach(b => {
+    b.classList.toggle('active', b.dataset.f === orderStatusFilter);
+    const c = b.querySelector('.of-count'); if (c) c.textContent = counts[b.dataset.f];
+  });
 }
 
 async function renderAdminOrderList() {
@@ -2038,132 +2636,214 @@ async function renderAdminOrderList() {
   list.innerHTML = `<div class="empty-state"><div class="spinner"></div></div>`;
   try {
     const { data, error } = await supabaseClient
-      .from('orders')
-      .select('*')
-      .eq('archived', false)
-      .order('created_at', { ascending: false })
-      .limit(100);
+      .from('orders').select('*').eq('archived', false)
+      .order('created_at', { ascending: false }).limit(100);
     if (error) throw error;
-    if (!data || data.length === 0) {
-      list.innerHTML = `<div class="empty-state"><span class="glyph">🎫</span><h3>Aucune commande</h3><p>Les commandes des clients apparaîtront ici.</p></div>`;
-      return;
-    }
-    let html = '';
-    data.forEach(o => {
-      const date = new Date(o.created_at);
-      const dateStr = date.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' ' + date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-      const itemsLines = (o.items || []).map(it => `<strong>${escapeHtml(it.ref)}</strong> x${it.qty} — ${escapeHtml(it.name)}`).join('<br>');
-      const clientLine = o.shop_name
-        ? `${escapeHtml(o.client_name || 'Client')} <span style="opacity:0.6;font-weight:500;">— ${escapeHtml(o.shop_name)}</span>`
-        : escapeHtml(o.client_name || 'Client');
-      const totalWithTva = o.total_with_tva != null ? Number(o.total_with_tva) : Number(o.total);
-      const tvaLine = o.tva != null
-        ? `<div style="font-size:11px;color:#7a6f5c;margin-top:4px;">Sous-total ${fmtPrice(Number(o.total))} + TVA 20% (${fmtPrice(Number(o.tva))})</div>`
-        : '';
-      html += `
-      <div class="order-card" data-order-id="${o.id}">
-        <div class="oc-top">
-          <span class="oc-num">Commande n°${escapeHtml(o.order_number)}</span>
-          <span class="oc-date">${dateStr}</span>
-        </div>
-        <div class="oc-client">${clientLine}</div>
-        <div class="oc-items">${itemsLines}</div>
-        ${tvaLine}
-        <div class="oc-bottom">
-          <span class="oc-total">${fmtPrice(totalWithTva)}</span>
-          <select class="status-select" data-order-id="${o.id}">
-            <option value="nouvelle" ${o.status === 'nouvelle' ? 'selected' : ''}><svg class="ic" style="width:13px;height:13px;vertical-align:middle;margin-right:3px;stroke:#D89A2C;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><use href="#ic-plus"/></svg> Nouvelle</option>
-            <option value="en_cours" ${o.status === 'en_cours' ? 'selected' : ''}> En cours</option>
-            <option value="terminee" ${o.status === 'terminee' ? 'selected' : ''}> Terminée</option>
-          </select>
-        </div>
-        <div class="oc-commission-row">
-          <span class="oc-commission-label">💰 Commission appliquée :</span>
-          <button class="oc-commission-toggle" data-commission-order-id="${o.id}" data-order-ht="${o.total}" data-order-shop="${escapeHtml(o.shop_name || '')}">
-            ${getCommissionBadgeText(o)}
-          </button>
-        </div>
-        <div class="oc-notes-wrap">
-          <label class="oc-notes-label">📝 Note interne</label>
-          <textarea class="oc-notes-input" data-order-id="${o.id}" placeholder="Ex. Appeler le client avant livraison…">${escapeHtml(o.notes || '')}</textarea>
-        </div>
-        <button class="copy-order-btn" data-copyitems='${escapeHtml(JSON.stringify(o.items || []))}'><svg class="ic"><use href="#ic-copy"/></svg> Copier</button>
-        <div class="assign-client-wrap" data-order-id="${o.id}">
-          <button class="assign-client-btn" data-assign-order-id="${o.id}" data-assign-order-num="${escapeHtml(o.order_number)}"><svg class="ic"><use href="#ic-send"/></svg> Envoyer au client</button>
-          <div class="assign-client-results address-suggestions-box"></div>
-        </div>
-        <div class="oc-action-row">
-          <button class="oc-archive-btn" data-archiveorder="${o.id}"><svg class="ic"><use href="#ic-archive"/></svg> Archiver</button>
-          <button class="oc-delete-btn" data-delorder-active="${o.id}"><svg class="ic"><use href="#ic-trash"/></svg> Supprimer</button>
-        </div>
-      </div>`;
-    });
-    list.innerHTML = html;
-    observeCardsForScrollReveal('.order-card');
-    list.querySelectorAll('[data-commission-order-id]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        toggleOrderCommissionRate(btn.dataset.commissionOrderId, parseFloat(btn.dataset.orderHt), btn.dataset.orderShop);
-      });
-    });
-    list.querySelectorAll('.copy-order-btn').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        let items = [];
-        try { items = JSON.parse(btn.dataset.copyitems); } catch (e) { items = []; }
-        const text = items.map(it => `${it.ref} x${it.qty}`).join('\n');
-        try {
-          await navigator.clipboard.writeText(text);
-          showToast('✓ Copié dans le presse-papiers');
-        } catch (e) {
-          showToast('⚠️ Copie impossible sur cet appareil');
-        }
-      });
-    });
-    list.querySelectorAll('[data-delorder-active]').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        if (!confirm('Supprimer DÉFINITIVEMENT cette commande ? Cette action est irréversible.')) return;
-        const { error } = await supabaseClient.from('orders').delete().eq('id', btn.dataset.delorderActive);
-        if (error) { showToast('⚠️ Erreur lors de la suppression'); return; }
-        showToast('Commande supprimée définitivement');
-        renderAdminOrderList();
-      });
-    });
-    list.querySelectorAll('.oc-notes-input').forEach(textarea => {
-      let noteSaveTimer = null;
-      textarea.addEventListener('input', () => {
-        clearTimeout(noteSaveTimer);
-        noteSaveTimer = setTimeout(async () => {
-          const { error } = await supabaseClient.from('orders').update({ notes: textarea.value }).eq('id', textarea.dataset.orderId);
-          if (!error) showToast('✓ Note enregistrée');
-        }, 600);
-      });
-    });
-    list.querySelectorAll('.status-select').forEach(sel => {
-      sel.addEventListener('change', async () => {
-        sel.parentElement.parentElement.classList.add('status-just-changed');
-        const { error } = await supabaseClient.from('orders').update({ status: sel.value }).eq('id', sel.dataset.orderId);
-        if (error) showToast('Erreur de mise à jour');
-        else showToast('Statut mis à jour');
-        setTimeout(() => sel.parentElement.parentElement.classList.remove('status-just-changed'), 600);
-      });
-    });
-
-    // Bouton "Envoyer au client" — ouvre la modale de sélection
-    list.querySelectorAll('[data-assign-order-id]').forEach(btn => {
-      btn.addEventListener('click', () => openAssignClientModal(btn.dataset.assignOrderId, btn.dataset.assignOrderNum));
-    });
-
-    list.querySelectorAll('[data-archiveorder]').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        if (!confirm('Archiver cette commande ? Elle disparaîtra de cette liste mais restera consultable dans l\'onglet "Archivées".')) return;
-        const { error } = await supabaseClient.from('orders').update({ archived: true }).eq('id', btn.dataset.archiveorder);
-        if (error) { showToast('⚠️ Erreur lors de l\'archivage'); return; }
-        showToast('Commande archivée');
-        renderAdminOrderList();
-      });
-    });
+    adminOrdersCache = data || [];
+    drawAdminOrders();
   } catch (e) {
     list.innerHTML = `<div class="empty-state"><span class="glyph">⚠️</span><h3>Erreur</h3><p>${escapeHtml(e.message || '')}</p></div>`;
   }
+}
+
+function drawAdminOrders() {
+  const list = document.getElementById('adminOrderList');
+  updateOrderFilterUI();
+  const data = adminOrdersCache.filter(o => orderStatusFilter === 'all' || o.status === orderStatusFilter);
+  if (data.length === 0) {
+    list.innerHTML = `<div class="empty-state"><span class="glyph">🎫</span><h3>Aucune commande</h3><p>${orderStatusFilter === 'all' ? 'Les commandes des clients apparaîtront ici.' : 'Aucune commande dans cette catégorie.'}</p></div>`;
+    return;
+  }
+  let html = '';
+  let lastWeek = null;
+  data.forEach(o => {
+    const date = new Date(o.created_at);
+    const ws = weekStartOf(date);
+    if (lastWeek !== ws.getTime()) {
+      lastWeek = ws.getTime();
+      html += `<div class="week-sep" data-week="${lastWeek}"><span>${weekLabel(ws)}</span></div>`;
+    }
+    const dateStr = date.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit' }) + ' ' + date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    const itemsLines = (o.items || []).map(it => `<strong>${escapeHtml(it.ref)}</strong> x${it.qty} — ${escapeHtml(it.name)}`).join('<br>');
+    const clientLine = o.shop_name
+      ? `${escapeHtml(o.client_name || 'Client')} <span style="opacity:0.6;font-weight:500;">— ${escapeHtml(o.shop_name)}</span>`
+      : escapeHtml(o.client_name || 'Client');
+    const totalWithTva = o.total_with_tva != null ? Number(o.total_with_tva) : Number(o.total);
+    const tvaLine = o.tva != null
+      ? `<div style="font-size:11px;color:#7a6f5c;margin-top:4px;">Sous-total ${fmtPrice(Number(o.total))} + TVA 20% (${fmtPrice(Number(o.tva))})</div>` : '';
+    html += `
+    <div class="order-card" data-order-id="${o.id}">
+      <div class="oc-top">
+        <span class="oc-num">Commande n°${escapeHtml(o.order_number)}</span>
+        <span class="oc-date">${dateStr}</span>
+      </div>
+      <div class="oc-client">${clientLine}</div>
+      <div class="oc-items">${itemsLines}</div>
+      ${tvaLine}
+      <div class="oc-bottom">
+        <span class="oc-total">${fmtPrice(totalWithTva)}</span>
+        <button class="oc-commission-toggle" data-commission-order-id="${o.id}" data-order-ht="${o.total}" data-order-shop="${escapeHtml(o.shop_name || '')}" title="Changer la commission">💰 ${getCommissionBadgeText(o)}</button>
+        <select class="status-select" data-order-id="${o.id}" data-status="${o.status}">
+          <option value="nouvelle" ${o.status === 'nouvelle' ? 'selected' : ''}>Nouvelle</option>
+          <option value="en_cours" ${o.status === 'en_cours' ? 'selected' : ''}>En cours</option>
+          <option value="terminee" ${o.status === 'terminee' ? 'selected' : ''}>Terminée</option>
+        </select>
+      </div>
+      <div class="oc-notes-wrap">
+        <label class="oc-notes-label">📝 Note interne</label>
+        <textarea class="oc-notes-input" data-order-id="${o.id}" placeholder="Ex. Appeler le client avant livraison…">${escapeHtml(o.notes || '')}</textarea>
+      </div>
+      <div class="oc-actions-grid">
+        <button class="oc-act act-copy" data-copy-order="${o.id}"><svg class="ic"><use href="#ic-copy"/></svg><span>Copier</span></button>
+        <button class="oc-act act-edit" data-edit-order="${o.id}"><span class="oc-emoji">✏️</span><span>Modifier</span></button>
+        <button class="oc-act act-send" data-assign-order-id="${o.id}" data-assign-order-num="${escapeHtml(o.order_number)}"><svg class="ic"><use href="#ic-send"/></svg><span>Envoyer</span></button>
+      </div>
+      <div class="assign-client-wrap" data-order-id="${o.id}"><div class="assign-client-results address-suggestions-box"></div></div>
+      <div class="oc-foot">
+        <button class="oc-foot-btn" data-archiveorder="${o.id}"><svg class="ic"><use href="#ic-archive"/></svg> Archiver</button>
+        <button class="oc-foot-btn danger" data-delorder-active="${o.id}"><svg class="ic"><use href="#ic-trash"/></svg> Supprimer</button>
+      </div>
+    </div>`;
+  });
+  list.innerHTML = html;
+  list.querySelectorAll('.order-card').forEach(c => c.classList.add('in-view')); // pas d'animation → pas de lag
+  const findOrder = id => adminOrdersCache.find(x => String(x.id) === String(id));
+  const dropCard = (id) => {
+    adminOrdersCache = adminOrdersCache.filter(x => String(x.id) !== String(id));
+    const card = list.querySelector(`.order-card[data-order-id="${id}"]`);
+    if (card) card.remove();
+    list.querySelectorAll('.week-sep').forEach(sep => { // retire un séparateur resté sans commande
+      const nx = sep.nextElementSibling;
+      if (!nx || nx.classList.contains('week-sep')) sep.remove();
+    });
+    updateOrderFilterUI();
+    if (!list.querySelector('.order-card')) drawAdminOrders();
+  };
+
+  list.querySelectorAll('[data-commission-order-id]').forEach(btn => {
+    btn.addEventListener('click', () => toggleOrderCommissionRate(btn.dataset.commissionOrderId, parseFloat(btn.dataset.orderHt), btn.dataset.orderShop));
+  });
+  list.querySelectorAll('[data-copy-order]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const o = findOrder(btn.dataset.copyOrder);
+      const text = ((o && o.items) || []).map(it => `${it.ref} x${it.qty}`).join('\n');
+      if (copyTextSync(text)) showToast('✓ Copié'); else showToast('⚠️ Copie impossible sur cet appareil');
+    });
+  });
+  list.querySelectorAll('[data-edit-order]').forEach(btn => {
+    btn.addEventListener('click', () => startEditOrder(findOrder(btn.dataset.editOrder)));
+  });
+  list.querySelectorAll('[data-delorder-active]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('Supprimer DÉFINITIVEMENT cette commande ? Cette action est irréversible.')) return;
+      const { error } = await supabaseClient.from('orders').delete().eq('id', btn.dataset.delorderActive);
+      if (error) { showToast('⚠️ Erreur lors de la suppression'); return; }
+      showToast('Commande supprimée définitivement');
+      dropCard(btn.dataset.delorderActive);
+    });
+  });
+  list.querySelectorAll('.oc-notes-input').forEach(textarea => {
+    let noteSaveTimer = null;
+    textarea.addEventListener('input', () => {
+      const o = findOrder(textarea.dataset.orderId); if (o) o.notes = textarea.value;
+      clearTimeout(noteSaveTimer);
+      noteSaveTimer = setTimeout(async () => {
+        const { error } = await supabaseClient.from('orders').update({ notes: textarea.value }).eq('id', textarea.dataset.orderId);
+        if (!error) showToast('✓ Note enregistrée');
+      }, 600);
+    });
+  });
+  list.querySelectorAll('.status-select').forEach(sel => {
+    sel.addEventListener('change', () => {
+      const id = sel.dataset.orderId, val = sel.value;
+      const o = findOrder(id); const old = o ? o.status : null;
+      if (o) o.status = val;
+      sel.dataset.status = val;
+      updateOrderFilterUI();
+      if (orderStatusFilter !== 'all' && val !== orderStatusFilter) dropCard(id);
+      showToast('✓ Statut mis à jour');
+      supabaseClient.from('orders').update({ status: val }).eq('id', id)
+        .then(r => { if (r && r.error) throw r.error; })
+        .catch(() => { if (o) o.status = old; showToast('⚠️ Statut non enregistré'); drawAdminOrders(); });
+    });
+  });
+  list.querySelectorAll('[data-assign-order-id]').forEach(btn => {
+    btn.addEventListener('click', () => openAssignClientModal(btn.dataset.assignOrderId, btn.dataset.assignOrderNum));
+  });
+  list.querySelectorAll('[data-archiveorder]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('Archiver cette commande ? Elle disparaîtra de cette liste mais restera consultable dans l\'onglet "Archivées".')) return;
+      const { error } = await supabaseClient.from('orders').update({ archived: true }).eq('id', btn.dataset.archiveorder);
+      if (error) { showToast('⚠️ Erreur lors de l\'archivage'); return; }
+      showToast('Commande archivée');
+      dropCard(btn.dataset.archiveorder);
+    });
+  });
+}
+
+/* ---------- Modifier une commande : retour au panier ---------- */
+let editingOrder = null; // { id, number, extra:[items introuvables] }
+function startEditOrder(o) {
+  if (!o) return;
+  if (Object.keys(cart).length && !confirm('Le panier actuel sera remplacé par cette commande. Continuer ?')) return;
+  const newCart = {}; const extra = [];
+  (o.items || []).forEach(it => {
+    const p = products.find(x => x.ref === it.ref);
+    if (p) newCart[p.id] = (newCart[p.id] || 0) + Number(it.qty);
+    else extra.push(it);
+  });
+  cart = newCart;
+  editingOrder = { id: o.id, number: o.order_number, extra };
+  if (extra.length) showToast(`ℹ️ ${extra.length} article(s) introuvable(s) au catalogue : conservés tels quels`);
+  closeAllDrawers();
+  updateCartUI();
+  renderGrid();
+  openDrawer('cartDrawer');
+}
+function cancelEditOrder() {
+  editingOrder = null; cart = {};
+  updateCartUI(); renderGrid(); closeAllDrawers();
+}
+function refreshEditBanner() {
+  const b = document.getElementById('cartEditBanner');
+  const btn = document.getElementById('checkoutBtn');
+  if (b) {
+    b.style.display = editingOrder ? 'flex' : 'none';
+    if (editingOrder) b.querySelector('span').textContent = `✏️ Modification de la commande n°${editingOrder.number}`;
+  }
+  if (btn) btn.textContent = editingOrder ? '✓ Enregistrer les modifications' : '✓ Confirmer la commande';
+}
+async function saveEditedOrder() {
+  if (!editingOrder) return;
+  const { total, bulkEligible } = cartTotal();
+  const items = Object.keys(cart).map(id => {
+    const p = products.find(x => String(x.id) === String(id));
+    const qty = cart[id];
+    const price = getEffectivePrice(p, bulkEligible);
+    return { ref: p.ref, name: p.name, qty, price, lineTotal: +(price * qty).toFixed(2) };
+  }).concat(editingOrder.extra || []);
+  const ht = items.reduce((s, it) => s + Number(it.lineTotal || 0), 0);
+  const tva = ht * TVA_RATE;
+  const btn = document.getElementById('checkoutBtn');
+  btn.style.opacity = '0.6';
+  try {
+    const { error } = await supabaseClient.from('orders').update({
+      items, total: +ht.toFixed(2), tva: +tva.toFixed(2), total_with_tva: +(ht + tva).toFixed(2)
+    }).eq('id', editingOrder.id);
+    if (error) throw error;
+    const entry = commissionLedger.find(e => String(e.orderId) === String(editingOrder.id));
+    if (entry) {
+      entry.amount = +(ht * entry.rate / 100).toFixed(2);
+      supabaseClient.from('settings').update({ commission_ledger: commissionLedger }).eq('id', 1).then(() => {}).catch(() => {});
+    }
+    showToast(`✓ Commande n°${editingOrder.number} modifiée`);
+    editingOrder = null; cart = {};
+    updateCartUI(); renderGrid(); closeAllDrawers();
+    openDrawer('adminDrawer');
+    renderAdminOrderList();
+  } catch (e) {
+    console.error(e); showToast('⚠️ Modification non enregistrée');
+  } finally { btn.style.opacity = '1'; }
 }
 
 /* Liste des commandes archivées : permet de les consulter, les
@@ -3563,6 +4243,7 @@ function renderAssignClientList(query) {
       document.getElementById('assignClientSelected').dataset.shop = el.dataset.assignShop;
       document.getElementById('assignClientConfirmBtn').disabled = false;
       resultsBox.classList.remove('show');
+      document.getElementById('assignClientSearchInput').blur();
     });
   });
 }
@@ -3595,6 +4276,8 @@ function setupAssignClientModal() {
     }
   });
   document.getElementById('assignClientCancelBtn').addEventListener('click', closeAssignClientModal);
+  const _ax = document.getElementById('assignClientX'); if (_ax) _ax.addEventListener('click', closeAssignClientModal);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAssignClientModal(); });
   document.getElementById('assignClientOverlay').addEventListener('click', closeAssignClientModal);
 }
 
@@ -4136,6 +4819,21 @@ function applyThemeToPage() {
   r.setProperty('--size-badge-bg', t.sizeBadgeBg || '#1B2A45');
   r.setProperty('--size-badge-text', t.sizeBadgeText || '#D89A2C');
   r.setProperty('--size-badge-border', t.sizeBadgeBorder || '#D89A2C');
+  r.setProperty('--catnum-bg', hexToRgba(t.catNumBg || '#10192C', (t.catNumOpacity != null ? t.catNumOpacity : 90) / 100));
+  r.setProperty('--catnum-text', t.catNumText || '#D89A2C');
+  r.setProperty('--catnum-line', t.catNumLine || '#D89A2C');
+  r.setProperty('--catnum-line-opacity', String((t.catNumLineOpacity != null ? t.catNumLineOpacity : 55) / 100));
+  r.setProperty('--catnum-tile-size', `${t.catNumTileSize != null ? t.catNumTileSize : 15}px`);
+  r.setProperty('--catnum-chip-size', `${t.catNumChipSize != null ? t.catNumChipSize : 11}px`);
+  r.setProperty('--catnum-radius', `${t.catNumRadius != null ? t.catNumRadius : 12}px`);
+  r.setProperty('--label-badge-bg', hexToRgba(t.labelBadgeBg || '#B23B2E', (t.labelBadgeOpacity != null ? t.labelBadgeOpacity : 95) / 100));
+  r.setProperty('--label-badge-text', t.labelBadgeText || '#FFFFFF');
+  r.setProperty('--label-badge-size', `${t.labelBadgeSize != null ? t.labelBadgeSize : 11}px`);
+  r.setProperty('--bigcard-fit', t.bigCardFit === 'contain' ? 'contain' : 'cover');
+  document.documentElement.dataset.bigcardFit = t.bigCardFit === 'contain' ? 'contain' : 'cover';
+  r.setProperty('--catnum-style', t.catNumItalic === false ? 'normal' : 'italic');
+  document.documentElement.classList.toggle('catnum-off', t.catNumShow === false);
+  document.documentElement.dataset.catnumPos = t.catNumPos === 'right' ? 'right' : 'left';
   r.setProperty('--image-radius', `${t.imageRadius != null ? t.imageRadius : 0}px`);
   r.setProperty('--press-scale', `${1 - (t.pressScale != null ? t.pressScale : 8) / 100}`);
   r.setProperty('--bg-image-opacity', String((t.bgImageOpacity != null ? t.bgImageOpacity : 100) / 100));
@@ -4278,6 +4976,37 @@ function prefillThemeControls() {
   document.getElementById('themeSizeBadgeBg').value = theme.sizeBadgeBg || '#1B2A45';
   document.getElementById('themeSizeBadgeText').value = theme.sizeBadgeText || '#D89A2C';
   document.getElementById('themeSizeBadgeBorder').value = theme.sizeBadgeBorder || '#D89A2C';
+  const nv = (k, d) => (theme[k] != null ? theme[k] : d);
+  document.getElementById('themeCatNumShow').checked = theme.catNumShow !== false;
+  document.getElementById('themeCatNumItalic').checked = theme.catNumItalic !== false;
+  document.getElementById('themeCatNumBg').value = theme.catNumBg || '#10192C';
+  document.getElementById('themeCatNumText').value = theme.catNumText || '#D89A2C';
+  document.getElementById('themeCatNumLine').value = theme.catNumLine || '#D89A2C';
+  document.getElementById('themeCatNumPos').value = theme.catNumPos === 'right' ? 'right' : 'left';
+  document.getElementById('themeBigCardFit').value = theme.bigCardFit === 'contain' ? 'contain' : 'cover';
+  document.getElementById('themeLabelBg').value = theme.labelBadgeBg || '#B23B2E';
+  document.getElementById('themeLabelText').value = theme.labelBadgeText || '#FFFFFF';
+  document.getElementById('themeLabelSize').value = theme.labelBadgeSize != null ? theme.labelBadgeSize : 11;
+  document.getElementById('valLabelSize').textContent = (theme.labelBadgeSize != null ? theme.labelBadgeSize : 11) + 'px';
+  document.getElementById('themeLabelOpacity').value = theme.labelBadgeOpacity != null ? theme.labelBadgeOpacity : 95;
+  document.getElementById('valLabelOpacity').textContent = (theme.labelBadgeOpacity != null ? theme.labelBadgeOpacity : 95) + '%';
+  document.getElementById('themeAutoPromo').checked = theme.autoPromoLabel !== false;
+  document.getElementById('themeAutoNew').checked = theme.autoNew !== false;
+  document.getElementById('themeAutoNewDays').value = theme.autoNewDays != null ? theme.autoNewDays : 30;
+  document.getElementById('valAutoNewDays').textContent = (theme.autoNewDays != null ? theme.autoNewDays : 30) + ' jours';
+  document.getElementById('themeAutoBest').checked = theme.autoBest !== false;
+  document.getElementById('themeAutoBestCount').value = theme.autoBestCount != null ? theme.autoBestCount : 8;
+  document.getElementById('valAutoBestCount').textContent = (theme.autoBestCount != null ? theme.autoBestCount : 8);
+  document.getElementById('themeAutoBestPeriod').value = theme.autoBestPeriod === 'current_month' ? 'current_month' : 'prev_month';
+  refreshAutoBestUI();
+  [['themeCatNumOpacity','valCatNumOpacity','catNumOpacity',90,'%'],
+   ['themeCatNumLineOpacity','valCatNumLineOpacity','catNumLineOpacity',55,'%'],
+   ['themeCatNumTileSize','valCatNumTileSize','catNumTileSize',15,'px'],
+   ['themeCatNumChipSize','valCatNumChipSize','catNumChipSize',11,'px'],
+   ['themeCatNumRadius','valCatNumRadius','catNumRadius',12,'px']].forEach(([i,l,k,d,u]) => {
+    document.getElementById(i).value = nv(k, d);
+    document.getElementById(l).textContent = nv(k, d) + u;
+  });
   document.getElementById('themeFontHeading').value = theme.fontHeading;
   document.getElementById('themeFontBody').value = theme.fontBody;
 
@@ -4311,6 +5040,8 @@ function prefillThemeControls() {
    sauvegarde, pour ne jamais avoir deux logiques de lecture différentes). */
 function readThemeFromControls() {
   return {
+    ntfyTopic: (theme && theme.ntfyTopic) || '',
+    backups: (savedTheme && savedTheme.backups) || [],
     glassOpacity: parseInt(document.getElementById('themeGlassOpacity').value, 10),
     glassBlur: parseInt(document.getElementById('themeGlassBlur').value, 10),
     topbarOpacity: parseInt(document.getElementById('themeTopbarOpacity').value, 10),
@@ -4350,6 +5081,28 @@ function readThemeFromControls() {
     sizeBadgeBg: document.getElementById('themeSizeBadgeBg').value,
     sizeBadgeText: document.getElementById('themeSizeBadgeText').value,
     sizeBadgeBorder: document.getElementById('themeSizeBadgeBorder').value,
+    catNumShow: document.getElementById('themeCatNumShow').checked,
+    catNumItalic: document.getElementById('themeCatNumItalic').checked,
+    catNumBg: document.getElementById('themeCatNumBg').value,
+    catNumText: document.getElementById('themeCatNumText').value,
+    catNumLine: document.getElementById('themeCatNumLine').value,
+    catNumPos: document.getElementById('themeCatNumPos').value,
+    bigCardFit: document.getElementById('themeBigCardFit').value,
+    labelBadgeBg: document.getElementById('themeLabelBg').value,
+    labelBadgeText: document.getElementById('themeLabelText').value,
+    labelBadgeSize: parseFloat(document.getElementById('themeLabelSize').value),
+    labelBadgeOpacity: parseInt(document.getElementById('themeLabelOpacity').value, 10),
+    autoPromoLabel: document.getElementById('themeAutoPromo').checked,
+    autoNew: document.getElementById('themeAutoNew').checked,
+    autoNewDays: parseInt(document.getElementById('themeAutoNewDays').value, 10),
+    autoBest: document.getElementById('themeAutoBest').checked,
+    autoBestCount: parseInt(document.getElementById('themeAutoBestCount').value, 10),
+    autoBestPeriod: document.getElementById('themeAutoBestPeriod').value,
+    catNumOpacity: parseInt(document.getElementById('themeCatNumOpacity').value, 10),
+    catNumLineOpacity: parseInt(document.getElementById('themeCatNumLineOpacity').value, 10),
+    catNumTileSize: parseFloat(document.getElementById('themeCatNumTileSize').value),
+    catNumChipSize: parseFloat(document.getElementById('themeCatNumChipSize').value),
+    catNumRadius: parseInt(document.getElementById('themeCatNumRadius').value, 10),
     fontHeading: document.getElementById('themeFontHeading').value,
     fontBody: document.getElementById('themeFontBody').value,
 
@@ -4451,6 +5204,14 @@ function setupThemeControls() {
     ['themeLotLabelSize', 'valLotLabelSize', 'px'],
     ['themeSizeBadgeDiameter', 'valSizeBadgeDiameter', 'px'],
     ['themeSizeBadgeFontSize', 'valSizeBadgeFontSize', 'px'],
+    ['themeAutoNewDays', 'valAutoNewDays', ' jours'],
+    ['themeLabelSize', 'valLabelSize', 'px'],
+    ['themeLabelOpacity', 'valLabelOpacity', '%'],
+    ['themeCatNumOpacity', 'valCatNumOpacity', '%'],
+    ['themeCatNumLineOpacity', 'valCatNumLineOpacity', '%'],
+    ['themeCatNumTileSize', 'valCatNumTileSize', 'px'],
+    ['themeCatNumChipSize', 'valCatNumChipSize', 'px'],
+    ['themeCatNumRadius', 'valCatNumRadius', 'px'],
     ['themeButtonRadius', 'valButtonRadius', 'px'],
     ['themeAddBtnSize', 'valAddBtnSize', 'px'],
     ['themeDrawerCloseSize', 'valDrawerCloseSize', 'px'],
@@ -4473,9 +5234,28 @@ function setupThemeControls() {
     });
   });
 
-  ['themeSizeBadgeBg', 'themeSizeBadgeText', 'themeSizeBadgeBorder'].forEach(id => {
+  ['themeSizeBadgeBg', 'themeSizeBadgeText', 'themeSizeBadgeBorder',
+   'themeCatNumBg', 'themeCatNumText', 'themeCatNumLine', 'themeLabelBg', 'themeLabelText'].forEach(id => {
     document.getElementById(id).addEventListener('input', livePreviewStyleOnly);
   });
+  ['themeCatNumShow', 'themeCatNumItalic', 'themeCatNumPos', 'themeBigCardFit'].forEach(id => {
+    document.getElementById(id).addEventListener('change', livePreviewStyleOnly);
+  });
+
+  // Meilleures ventes automatiques : changer le mode / la période / le nombre
+  // recalcule la liste (requête sur les commandes) puis redessine.
+  async function liveAutoBest() {
+    theme = readThemeFromControls();
+    applyThemeToPage();
+    await computeAutoBestSellers();
+    refreshAutoBestUI();
+  }
+  ['themeAutoBest', 'themeAutoBestPeriod'].forEach(id => document.getElementById(id).addEventListener('change', liveAutoBest));
+  document.getElementById('themeAutoBestCount').addEventListener('input', () => {
+    document.getElementById('valAutoBestCount').textContent = document.getElementById('themeAutoBestCount').value;
+  });
+  document.getElementById('themeAutoBestCount').addEventListener('change', liveAutoBest);
+  document.getElementById('themeAutoNewDays').addEventListener('change', livePreviewFull);
 
   // Les bascules Promo/Nouveauté et leurs libellés changent du texte et
   // la présence de sections entières : elles ont réellement besoin de
@@ -4487,7 +5267,7 @@ function setupThemeControls() {
     renderGrid();
     renderCategoryStrip();
   }
-  ['themeFontHeading', 'themeFontBody', 'themeShowPromo', 'themeShowNew'].forEach(id => {
+  ['themeFontHeading', 'themeFontBody', 'themeShowPromo', 'themeShowNew', 'themeAutoPromo', 'themeAutoNew'].forEach(id => {
     document.getElementById(id).addEventListener('change', livePreviewFull);
   });
   let labelDebounceTimer = null;
@@ -4511,13 +5291,17 @@ function setupThemeControls() {
   document.getElementById('saveThemeBtn').addEventListener('click', async () => {
     const newTheme = readThemeFromControls();
     try {
+      // sauvegarde automatique de l'apparence actuelle avant d'écraser
+      const _snap = makeThemeSnapshot('Avant enregistrement');
+      const _bl = savedTheme.backups || [];
+      newTheme.backups = (_bl[0] && JSON.stringify(_bl[0].data) === JSON.stringify(_snap.data)) ? _bl : [_snap, ..._bl].slice(0, MAX_BACKUPS);
       const { error } = await supabaseClient.from('settings').update({ theme_settings: newTheme }).eq('id', 1);
       if (error) throw error;
       theme = newTheme;
       savedTheme = Object.assign({}, newTheme);
       applyThemeToPage();
-      renderGrid();
-      renderCategoryStrip();
+      await computeAutoBestSellers();
+      refreshAutoBestUI();
       showToast('✓ Apparence enregistrée');
     } catch (e) {
       console.error(e);
@@ -4638,6 +5422,9 @@ function openProductForm(productId) {
     document.getElementById('formPrice').value = p.price;
     document.getElementById('formCategory').value = p.categoryId;
     document.getElementById('formSize').value = p.size || '';
+    setFormCardSize(p.cardSize || '');
+    document.getElementById('formBadgeLabel').value = (p.cardSize === 'banner') ? '' : (p.badgeLabel || '');
+    if (p.cardSize === 'banner') { writeBannerCfg(parseBannerCfg(p)); renderCardSizePreview(); }
     document.getElementById('outOfStockToggle').checked = !!p.outOfStock;
     document.getElementById('featuredToggle').checked = !!p.featured;
     document.getElementById('newToggle').checked = !!p.isNew;
@@ -4669,6 +5456,9 @@ function openProductForm(productId) {
     document.getElementById('formPrice').value = '';
     if (categories.length) document.getElementById('formCategory').value = categories[0].id;
     document.getElementById('formSize').value = '';
+    writeBannerCfg(BANNER_DEFAULTS);
+    setFormCardSize('');
+    document.getElementById('formBadgeLabel').value = '';
     document.getElementById('outOfStockToggle').checked = false;
     document.getElementById('featuredToggle').checked = false;
     document.getElementById('newToggle').checked = false;
@@ -4847,11 +5637,18 @@ function setupImageCropper() {
 
 function setupProductFormSave() {
   document.getElementById('saveProductBtn').addEventListener('click', async () => {
-    const name = document.getElementById('formName').value.trim();
-    const ref = document.getElementById('formRef').value.trim();
-    const price = parseFloat(document.getElementById('formPrice').value);
+    let name = document.getElementById('formName').value.trim();
+    let ref = document.getElementById('formRef').value.trim();
+    let price = parseFloat(document.getElementById('formPrice').value);
     const categoryId = document.getElementById('formCategory').value;
     const size = document.getElementById('formSize').value;
+    const cardSize = document.getElementById('formCardSize').value;
+    let badgeLabel = document.getElementById('formBadgeLabel').value.trim().slice(0, 18);
+    if (cardSize === 'banner') {
+      const _cfg = readBannerCfg();
+      badgeLabel = 'BNR:' + JSON.stringify(_cfg);
+      if (!document.getElementById('formName').value.trim()) document.getElementById('formName').value = (_cfg.title || 'Bannière').split('\n')[0].slice(0, 40);
+    }
     const outOfStock = document.getElementById('outOfStockToggle').checked;
     const featured = document.getElementById('featuredToggle').checked;
     const isNew = document.getElementById('newToggle').checked;
@@ -4866,6 +5663,11 @@ function setupProductFormSave() {
       unitLabel = `Lot de ${unitStep}`;
     }
 
+    if (document.getElementById('formCardSize').value === 'banner') {
+      if (!name) name = 'Bannière';
+      if (!ref) ref = 'BAN-' + Date.now().toString(36).toUpperCase();
+      if (isNaN(price)) price = 0;
+    }
     if (!name || !ref || isNaN(price) || price < 0) {
       showToast('Merci de remplir tous les champs correctement');
       return;
@@ -4874,7 +5676,7 @@ function setupProductFormSave() {
     // produit existant (même sans photo) — par ex. juste cocher "Rupture
     // de stock" — doit toujours fonctionner, sinon la mise à jour est
     // silencieusement bloquée et semble "revenir en arrière" plus tard.
-    if (!editingProductId && !pendingImageData) {
+    if (!editingProductId && !pendingImageData && cardSize !== 'banner') {
       showToast('Ajoutez une photo du produit');
       return;
     }
@@ -4889,7 +5691,7 @@ function setupProductFormSave() {
       // second cas seulement, on l'envoie vers Storage maintenant, juste
       // avant l'enregistrement — jamais le base64 lui-même n'est écrit
       // dans la base.
-      let finalImageUrl = pendingImageData;
+      let finalImageUrl = pendingImageData || '';
       if (pendingImageData && pendingImageData.startsWith('data:image')) {
         showToast('⏳ Envoi de la photo…');
         const res = await fetch(pendingImageData);
@@ -4898,26 +5700,56 @@ function setupProductFormSave() {
       }
 
       if (editingProductId) {
-        const { error } = await supabaseClient.from('products').update({
+        const updatePayload = {
           name, ref, price, category_id: categoryId, image: finalImageUrl,
           unit_step: unitStep, unit_label: unitLabel, size: size,
           out_of_stock: outOfStock, featured: featured, is_new: isNew, is_promo: isPromo
-        }).eq('id', editingProductId);
-        if (error) throw error;
+        };
+        const prevP = products.find(x => x.id === editingProductId);
+        if (cardSize !== ((prevP && prevP.cardSize) || '')) updatePayload.card_size = cardSize || null;
+        if (badgeLabel !== ((prevP && prevP.badgeLabel) || '')) updatePayload.badge_label = badgeLabel || null;
+        const { error } = await supabaseClient.from('products').update(updatePayload).eq('id', editingProductId);
+        if (error) {
+          if (/card_size|badge_label/i.test(error.message || '')) {
+            showToast('⚠️ Colonne manquante (card_size / badge_label) : lancez le SQL fourni dans Supabase');
+            btn.style.opacity = '1';
+            return;
+          }
+          throw error;
+        }
         const p = products.find(x => x.id === editingProductId);
+        p.cardSize = cardSize; p.badgeLabel = badgeLabel;
         p.name = name; p.ref = ref; p.price = price; p.categoryId = categoryId;
         p.image = finalImageUrl; p.unitStep = unitStep; p.unitLabel = unitLabel; p.size = size;
         p.outOfStock = outOfStock; p.featured = featured; p.isNew = isNew; p.isPromo = isPromo;
         showToast('Produit mis à jour');
       } else {
         const newId = uid('prod');
-        const { error } = await supabaseClient.from('products').insert({
+        const insertPayload = {
           id: newId, ref, name, price, category_id: categoryId, image: finalImageUrl,
           unit_step: unitStep, unit_label: unitLabel, size: size, sort_order: products.length + 1,
           out_of_stock: outOfStock, featured: featured, is_new: isNew, is_promo: isPromo
-        });
-        if (error) throw error;
-        products.push({ id: newId, ref, name, price, categoryId, image: finalImageUrl, unitStep, unitLabel, size, outOfStock, featured, isNew, isPromo, hidden: false });
+        };
+        if (cardSize) insertPayload.card_size = cardSize;
+        if (badgeLabel) insertPayload.badge_label = badgeLabel;
+        const addedAtIso = new Date().toISOString();
+        insertPayload.added_at = addedAtIso;
+        let { error } = await supabaseClient.from('products').insert(insertPayload);
+        if (error && /added_at/i.test(error.message || '')) {
+          // La colonne added_at n'existe pas encore : on ajoute quand même le produit.
+          delete insertPayload.added_at;
+          ({ error } = await supabaseClient.from('products').insert(insertPayload));
+          if (!error) showToast('ℹ️ Produit ajouté — lancez le SQL « added_at » pour activer les Nouveautés automatiques');
+        }
+        if (error) {
+          if (/card_size|badge_label/i.test(error.message || '')) {
+            showToast('⚠️ Colonne manquante (card_size / badge_label) : lancez le SQL fourni dans Supabase');
+            btn.style.opacity = '1';
+            return;
+          }
+          throw error;
+        }
+        products.push({ id: newId, ref, name, price, categoryId, image: finalImageUrl, unitStep, unitLabel, size, cardSize, badgeLabel, outOfStock, featured, isNew, isPromo, addedAt: insertPayload.added_at || null, hidden: false });
         showToast('Produit ajouté');
       }
       closeDrawer('productFormDrawer');
@@ -4968,6 +5800,7 @@ function setupGeneralUI() {
 
   document.getElementById('adminLogoutBtn').addEventListener('click', () => {
     adminUnlocked = false;
+    applyQuickEditMode();
     saveAdminUnlockState(false);
     document.getElementById('adminLockScreen').style.display = 'flex';
     document.getElementById('adminPanel').style.display = 'none';
@@ -5008,6 +5841,7 @@ function setupGeneralUI() {
 function openImagePreview(src, name, ref) {
   const overlay = document.getElementById('imagePreviewOverlay');
   document.getElementById('imagePreviewImg').src = src;
+  if (window.__resetImageZoom) window.__resetImageZoom();
   document.getElementById('imagePreviewCaption').textContent = name + (ref ? ' · Réf. ' + ref : '');
   overlay.style.display = 'flex';
   requestAnimationFrame(() => overlay.classList.add('show'));
@@ -5019,7 +5853,321 @@ function closeImagePreview() {
   setTimeout(() => { overlay.style.display = 'none'; }, 250);
 }
 
+
+/* =========================================================
+   EN-TÊTE COMPACT AU DÉFILEMENT + BOUTON « HAUT DE PAGE »
+   En descendant : seuls la recherche et les catégories restent.
+   En remontant : l'en-tête complet revient. Aucun saut de page
+   (la hauteur perdue est compensée par une marge animée).
+   ========================================================= */
+function setupCompactHeader() {
+  const wrap = document.querySelector('.sticky-header-wrap');
+  const search = wrap && wrap.querySelector('.search-wrap');
+  if (!wrap || !search) return;
+  let compact = false, lastY = window.scrollY, acc = 0, ticking = false, shift = 0;
+  // Compact = on fait glisser TOUT l'en-tête vers le haut (transform GPU, aucun recalcul
+  // de mise en page) : le logo/panier sortent de l'écran, recherche + catégories restent.
+  function setCompact(on) {
+    if (on === compact) return;
+    compact = on;
+    if (on) {
+      shift = Math.max(0, search.offsetTop - 8);
+      wrap.style.setProperty('--hdr-shift', `-${shift}px`);
+    }
+    wrap.classList.toggle('hdr-compact', on);
+  }
+  const topBtn = document.createElement('button');
+  topBtn.className = 'site-top-btn'; topBtn.setAttribute('aria-label', 'Haut de page'); topBtn.textContent = '↑';
+  document.body.appendChild(topBtn);
+  topBtn.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+  let btnShown = false;
+  window.addEventListener('scroll', () => {
+    if (ticking) return; ticking = true;
+    requestAnimationFrame(() => {
+      ticking = false;
+      if (document.documentElement.classList.contains('lock-scroll')) return;
+      const y = Math.max(0, window.scrollY), dy = y - lastY; lastY = y;
+      const showBtn = y > 700;
+      if (showBtn !== btnShown) { btnShown = showBtn; topBtn.classList.toggle('show', showBtn); }
+      if (y < 40) { acc = 0; setCompact(false); return; }
+      if (dy > 0) { acc = Math.max(acc, 0) + dy; if (acc > 24 && y > 140) setCompact(true); }
+      else if (dy < 0) { acc = Math.min(acc, 0) + dy; if (acc < -30) setCompact(false); }
+    });
+  }, { passive: true });
+}
+
+/* =========================================================
+   NOTIFICATION SUR LE TÉLÉPHONE (via ntfy.sh — gratuit, sans compte)
+   À chaque nouvelle commande, un message part vers le « sujet » secret
+   saisi dans Réglages ; l'app ntfy de l'iPhone abonnée à ce sujet le reçoit.
+   ========================================================= */
+async function sendPhoneNotification(title, message) {
+  const topic = ((theme && theme.ntfyTopic) || '').trim();
+  if (!topic) return false;
+  try {
+    const r = await fetch('https://ntfy.sh/', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+      body: JSON.stringify({ topic, title, message, priority: 4, tags: ['shopping_cart'] })
+    });
+    return r.ok;
+  } catch (e) { return false; }
+}
+
+/* =========================================================
+   SAUVEGARDES DE L'APPARENCE
+   Garde des « photos » de tous les réglages de beauté (thème, couleurs,
+   tailles, nom, sous-titre, photo de fond…) pour ne jamais tout refaire.
+   • automatique : avant chaque « Enregistrer l'apparence » et à la 1re ouverture
+     de l'admin après une mise à jour ;
+   • manuelle : bouton « Sauvegarder maintenant » ; export / import en fichier.
+   ========================================================= */
+const MAX_BACKUPS = 8;
+function makeThemeSnapshot(label) {
+  const t = Object.assign({}, savedTheme); delete t.backups; delete t.ntfyTopic;
+  return {
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+    date: new Date().toISOString(), label,
+    data: { theme: t, background_image: settings.background_image || null, shop_name: settings.shop_name || '', subtitle: settings.subtitle || '' }
+  };
+}
+async function createThemeBackup(label, silent) {
+  const snap = makeThemeSnapshot(label);
+  const prev = savedTheme.backups || [];
+  if (prev[0] && JSON.stringify(prev[0].data) === JSON.stringify(snap.data)) { if (!silent) showToast('Déjà sauvegardé (aucun changement)'); return false; }
+  const nt = Object.assign({}, savedTheme, { backups: [snap, ...prev].slice(0, MAX_BACKUPS) });
+  const { error } = await supabaseClient.from('settings').update({ theme_settings: nt }).eq('id', 1);
+  if (error) { if (!silent) showToast('⚠️ Sauvegarde impossible'); return false; }
+  savedTheme = Object.assign({}, nt); theme.backups = nt.backups;
+  renderBackupList();
+  if (!silent) showToast('✓ Apparence sauvegardée');
+  return true;
+}
+async function restoreThemeBackup(snap) {
+  if (!snap || !snap.data) return;
+  if (!confirm('Restaurer cette apparence ? L\'apparence actuelle sera d\'abord sauvegardée.')) return;
+  const cur = makeThemeSnapshot('Avant restauration');
+  const bl = [cur, ...(savedTheme.backups || [])].slice(0, MAX_BACKUPS);
+  const nt = Object.assign({}, DEFAULT_THEME, snap.data.theme || {}, { ntfyTopic: savedTheme.ntfyTopic || '', backups: bl });
+  const upd = { theme_settings: nt };
+  if (snap.data.background_image) upd.background_image = snap.data.background_image;
+  if (snap.data.shop_name) upd.shop_name = snap.data.shop_name;
+  if (snap.data.subtitle) upd.subtitle = snap.data.subtitle;
+  const { error } = await supabaseClient.from('settings').update(upd).eq('id', 1);
+  if (error) { showToast('⚠️ Restauration impossible'); return; }
+  theme = nt; savedTheme = Object.assign({}, nt);
+  if (upd.background_image) settings.background_image = upd.background_image;
+  if (upd.shop_name) settings.shop_name = upd.shop_name;
+  if (upd.subtitle) settings.subtitle = upd.subtitle;
+  applyThemeToPage(); prefillThemeControls(); prefillSettings(); applyBrandingToPage(); renderBackupList();
+  showToast('✓ Apparence restaurée');
+}
+function renderBackupList() {
+  const box = document.getElementById('backupList'); if (!box) return;
+  const list = savedTheme.backups || [];
+  if (!list.length) { box.innerHTML = '<div class="backup-empty">Aucune sauvegarde pour l\'instant.</div>'; return; }
+  box.innerHTML = list.map(b => {
+    const d = new Date(b.date).toLocaleString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return `<div class="backup-row"><div class="bk-info"><b>${escapeHtml(b.label)}</b><span>${d}</span></div>
+      <button class="bk-btn" data-bk-restore="${b.id}">Restaurer</button><button class="bk-btn del" data-bk-del="${b.id}">🗑</button></div>`;
+  }).join('');
+  box.querySelectorAll('[data-bk-restore]').forEach(btn => btn.addEventListener('click', () => restoreThemeBackup((savedTheme.backups || []).find(x => x.id === btn.dataset.bkRestore))));
+  box.querySelectorAll('[data-bk-del]').forEach(btn => btn.addEventListener('click', async () => {
+    if (!confirm('Supprimer cette sauvegarde ?')) return;
+    const nt = Object.assign({}, savedTheme, { backups: (savedTheme.backups || []).filter(x => x.id !== btn.dataset.bkDel) });
+    const { error } = await supabaseClient.from('settings').update({ theme_settings: nt }).eq('id', 1);
+    if (error) { showToast('⚠️ Erreur'); return; }
+    savedTheme = Object.assign({}, nt); theme.backups = nt.backups; renderBackupList();
+  }));
+}
+function setupBackupTool() {
+  const now = document.getElementById('backupNowBtn'); if (!now) return;
+  now.addEventListener('click', () => createThemeBackup('Sauvegarde manuelle', false));
+  document.getElementById('backupExportBtn').addEventListener('click', () => {
+    const snap = makeThemeSnapshot('Export');
+    const blob = new Blob([JSON.stringify({ app: 'ovet-apparence', version: 1, snapshot: snap }, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = 'ovet-apparence-' + new Date().toISOString().slice(0, 10) + '.json';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    showToast('✓ Fichier exporté');
+  });
+  const fi = document.getElementById('backupImportInput');
+  document.getElementById('backupImportBtn').addEventListener('click', () => fi.click());
+  fi.addEventListener('change', () => {
+    const f = fi.files[0]; fi.value = ''; if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      try {
+        const j = JSON.parse(r.result);
+        if (j.app !== 'ovet-apparence' || !j.snapshot) throw new Error('format');
+        restoreThemeBackup(Object.assign({}, j.snapshot, { label: 'Importée' }));
+      } catch (e) { showToast('⚠️ Fichier non valide'); }
+    };
+    r.readAsText(f);
+  });
+  renderBackupList();
+}
+async function maybeAutoBackup() {
+  if ((savedTheme.backups || []).length === 0) await createThemeBackup('Automatique — avant mise à jour', true);
+}
+
+function setupPhoneNotifSettings() {
+  const inp = document.getElementById('ntfyTopicInput');
+  if (!inp) return;
+  document.getElementById('ntfyGenBtn').addEventListener('click', () => {
+    const rnd = Array.from(crypto.getRandomValues(new Uint8Array(6))).map(b => b.toString(36).padStart(2, '0')).join('').slice(0, 10);
+    inp.value = 'ovet-' + rnd;
+  });
+  document.getElementById('ntfySaveBtn').addEventListener('click', async () => {
+    const val = inp.value.trim().replace(/[^A-Za-z0-9_-]/g, '');
+    inp.value = val;
+    const nt = Object.assign({}, savedTheme, { ntfyTopic: val });
+    const { error } = await supabaseClient.from('settings').update({ theme_settings: nt }).eq('id', 1);
+    if (error) { showToast('⚠️ Erreur d\'enregistrement'); return; }
+    savedTheme = Object.assign({}, nt); theme.ntfyTopic = val;
+    showToast(val ? '✓ Notifications activées' : 'Notifications désactivées');
+  });
+  document.getElementById('ntfyTestBtn').addEventListener('click', async () => {
+    const val = inp.value.trim();
+    if (!val) { showToast('Saisissez d\'abord un nom de sujet'); return; }
+    const old = theme.ntfyTopic; theme.ntfyTopic = val;
+    const ok = await sendPhoneNotification('🔔 Test OVET', 'Si vous lisez ceci, les notifications fonctionnent !');
+    theme.ntfyTopic = old;
+    showToast(ok ? '✓ Test envoyé — regardez votre téléphone' : '⚠️ Envoi impossible (connexion ?)');
+  });
+}
+
+/* =========================================================
+   APERÇU PHOTO : zoom (pincer, double-tap, molette, boutons + / −)
+   ========================================================= */
+function setupImageZoom() {
+  const ov = document.getElementById('imagePreviewOverlay');
+  const img = document.getElementById('imagePreviewImg');
+  if (!ov || !img) return;
+  const MAXS = 6, MINS = 1;
+  let s = 1, tx = 0, ty = 0;
+  let raf = 0;
+  const stopAnim = () => { cancelAnimationFrame(raf); img.style.transition = 'none'; };
+  const paint = () => { img.style.transform = (s === 1 && !tx && !ty) ? '' : `translate3d(${tx}px,${ty}px,0) scale(${s})`; };
+  const origin = () => { const r = ov.getBoundingClientRect(); return { x: r.left + img.offsetLeft + img.offsetWidth / 2, y: r.top + img.offsetTop + img.offsetHeight / 2, w: r.width, h: r.height }; };
+  const limits = (sc) => {
+    const o = origin();
+    return { lx: Math.max(0, (img.offsetWidth * sc - o.w) / 2), ly: Math.max(0, (img.offsetHeight * sc - o.h) / 2) };
+  };
+  // résistance « élastique » comme sur iPhone : au-delà du bord, le déplacement est amorti
+  const rubber = (v, lim) => v > lim ? lim + (v - lim) * 0.35 : v < -lim ? -lim + (v + lim) * 0.35 : v;
+  const settle = (ms = 320) => { // retour doux dans les limites
+    const ns = Math.min(MAXS, Math.max(MINS, s));
+    const lm = limits(ns);
+    const nx = ns === 1 ? 0 : Math.max(-lm.lx, Math.min(lm.lx, tx));
+    const ny = ns === 1 ? 0 : Math.max(-lm.ly, Math.min(lm.ly, ty));
+    img.style.transition = `transform ${ms}ms cubic-bezier(.2,.85,.25,1)`;
+    s = ns; tx = nx; ty = ny; paint();
+  };
+  window.__resetImageZoom = () => { stopAnim(); s = 1; tx = 0; ty = 0; img.style.transform = ''; img.style.transition = ''; };
+  const zoomAt = (ns, px, py, animate = true) => { // zoom en gardant le point (px,py) fixe
+    const o = origin();
+    const dx = px - o.x, dy = py - o.y;
+    const k = ns / s;
+    tx = dx - (dx - tx) * k; ty = dy - (dy - ty) * k; s = ns;
+    if (animate) { settle(300); } else { img.style.transition = 'none'; paint(); }
+  };
+  const centerX = () => origin().x, centerY = () => origin().y;
+  document.getElementById('zoomInBtn').addEventListener('click', (e) => { e.stopPropagation(); zoomAt(Math.min(MAXS, s * 1.6), centerX(), centerY()); });
+  document.getElementById('zoomOutBtn').addEventListener('click', (e) => { e.stopPropagation(); zoomAt(Math.max(MINS, s / 1.6), centerX(), centerY()); });
+  document.getElementById('zoomResetBtn').addEventListener('click', (e) => { e.stopPropagation(); zoomAt(1, centerX(), centerY()); });
+  ov.addEventListener('wheel', (e) => { e.preventDefault(); stopAnim(); zoomAt(Math.min(MAXS, Math.max(MINS, s * Math.exp(-e.deltaY * 0.0022))), e.clientX, e.clientY, false); }, { passive: false });
+
+  // --- gestes tactiles ---
+  let g = null, lastTap = { t: 0, x: 0, y: 0 }, vel = { x: 0, y: 0, t: 0 };
+  const pt = (t) => ({ x: t.clientX, y: t.clientY });
+  const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const begin = (touches) => {
+    stopAnim();
+    const o = origin();
+    if (touches.length >= 2) {
+      const a = pt(touches[0]), b = pt(touches[1]), m = mid(a, b);
+      g = { type: 'pinch', d0: dist(a, b), s0: s, tx0: tx, ty0: ty, mx0: m.x - o.x, my0: m.y - o.y, o };
+    } else {
+      const a = pt(touches[0]);
+      g = { type: 'pan', x0: a.x, y0: a.y, tx0: tx, ty0: ty, moved: false, startT: Date.now(), startX: a.x, startY: a.y };
+    }
+    vel = { x: 0, y: 0, t: Date.now() };
+  };
+  ov.addEventListener('touchstart', (e) => {
+    if (e.target.closest('.zoom-controls, .image-preview-close')) return;
+    begin(e.touches);
+  }, { passive: true });
+  ov.addEventListener('touchmove', (e) => {
+    if (!g || e.target.closest('.zoom-controls')) return;
+    e.preventDefault();
+    if (e.touches.length >= 2) {
+      if (g.type !== 'pinch') begin(e.touches);
+      const a = pt(e.touches[0]), b = pt(e.touches[1]), m = mid(a, b);
+      let ns = g.s0 * dist(a, b) / g.d0;
+      // un peu de souplesse au-delà des limites (puis retour au relâchement)
+      if (ns > MAXS) ns = MAXS + (ns - MAXS) * 0.25;
+      if (ns < MINS) ns = MINS - (MINS - ns) * 0.4;
+      const k = ns / g.s0, mx = m.x - g.o.x, my = m.y - g.o.y;
+      // le point sous les doigts reste sous les doigts (zoom + déplacement à deux doigts)
+      tx = mx - (g.mx0 - g.tx0) * k; ty = my - (g.my0 - g.ty0) * k; s = ns;
+      g.moved = true; img.style.transition = 'none'; paint();
+    } else if (g.type === 'pan') {
+      const a = pt(e.touches[0]);
+      const dx = a.x - g.x0, dy = a.y - g.y0;
+      if (Math.abs(dx) + Math.abs(dy) > 4) g.moved = true;
+      if (s > 1.001) {
+        const lm = limits(s);
+        tx = rubber(g.tx0 + dx, lm.lx); ty = rubber(g.ty0 + dy, lm.ly);
+        const now = Date.now(), dt = Math.max(1, now - vel.t);
+        vel.x = (a.x - (g.lx != null ? g.lx : a.x)) / dt; vel.y = (a.y - (g.ly != null ? g.ly : a.y)) / dt; vel.t = now;
+        g.lx = a.x; g.ly = a.y;
+        img.style.transition = 'none'; paint();
+      }
+    }
+  }, { passive: false });
+  const finish = (e) => {
+    if (!g) return;
+    if (e.touches && e.touches.length === 1 && g.type === 'pinch') { begin(e.touches); return; } // un doigt levé : on continue en déplacement
+    if (e.touches && e.touches.length) return;
+    const was = g; g = null;
+    if (was.type === 'pan' && !was.moved && e.target === img) { // tap : double-tap = zoom au point touché
+      const now = Date.now(), ct = e.changedTouches[0];
+      if (now - lastTap.t < 300 && Math.hypot(ct.clientX - lastTap.x, ct.clientY - lastTap.y) < 40) {
+        zoomAt(s > 1.05 ? 1 : 2.6, ct.clientX, ct.clientY); lastTap.t = 0; return;
+      }
+      lastTap = { t: now, x: ct.clientX, y: ct.clientY };
+      return;
+    }
+    if (was.type === 'pan' && s > 1.001 && was.moved) { // inertie comme iOS
+      let vx = vel.x * 16, vy = vel.y * 16;
+      if (Date.now() - vel.t > 80) { vx = 0; vy = 0; }
+      const lm = limits(s);
+      const step = () => {
+        vx *= 0.94; vy *= 0.94;
+        tx += vx; ty += vy;
+        let hit = false;
+        if (tx > lm.lx) { tx = lm.lx; hit = true; } if (tx < -lm.lx) { tx = -lm.lx; hit = true; }
+        if (ty > lm.ly) { ty = lm.ly; hit = true; } if (ty < -lm.ly) { ty = -lm.ly; hit = true; }
+        img.style.transition = 'none'; paint();
+        if (Math.abs(vx) + Math.abs(vy) > 0.4 && !hit) raf = requestAnimationFrame(step); else settle(180);
+      };
+      if (Math.abs(vx) + Math.abs(vy) > 1.5) { raf = requestAnimationFrame(step); return; }
+    }
+    settle(320);
+  };
+  ov.addEventListener('touchend', finish, { passive: true });
+  ov.addEventListener('touchcancel', () => { g = null; settle(200); }, { passive: true });
+  ov.addEventListener('click', (e) => { if (e.target === ov && s === 1) closeImagePreview(); });
+}
+
 function setupImagePreview() {
+  document.addEventListener('click', (e) => {
+    const bc = e.target.closest && e.target.closest('.banner-card');
+    if (!bc) return;
+    const p = products.find(x => String(x.id) === bc.dataset.bannerid);
+    if (p && p.image) openImagePreview(p.image, p.name === 'Bannière' ? '' : p.name, '');
+  });
   // Délégation d'événement sur le conteneur principal — fonctionne
   // même quand la grille est reconstruite par renderGrid().
   const container = document.getElementById('gridContainer');
@@ -5058,12 +6206,102 @@ function setupImagePreview() {
   });
 }
 
+/* =========================================================
+   « TIRER POUR RECHARGER » — remplacé par une confirmation
+   Le geste natif du navigateur (tirer la page vers le bas tout en haut)
+   est bloqué : il ne recharge plus jamais la page tout seul. Si l'on tire
+   franchement (≥ 90 px), une fenêtre demande « Recharger la page ? »
+   avec Oui / Non. Un simple défilement rapide vers le haut ne fait rien.
+   ========================================================= */
+function setupPullToRefreshGuard() {
+  const THRESHOLD = 90;
+  let startY = 0, startX = 0, tracking = false, pulled = 0;
+  const hint = document.createElement('div');
+  hint.className = 'ptr-hint';
+  hint.innerHTML = '<span>↓ Tirez pour recharger</span>';
+  document.body.appendChild(hint);
+
+  const modal = document.createElement('div');
+  modal.className = 'client-prompt-modal reload-confirm-modal';
+  modal.id = 'reloadConfirmModal';
+  modal.innerHTML = `
+    <h2>Recharger la page ?</h2>
+    <p>Votre panier est conservé.</p>
+    <button class="btn-primary" id="reloadYesBtn" style="margin-bottom:8px;">Oui, recharger</button>
+    <button class="btn-secondary" id="reloadNoBtn">Non</button>`;
+  document.body.appendChild(modal);
+  const overlay = document.createElement('div');
+  overlay.className = 'overlay reload-confirm-overlay';
+  overlay.id = 'reloadConfirmOverlay';
+  document.body.appendChild(overlay);
+
+  const openConfirm = () => { modal.classList.add('show'); overlay.classList.add('show'); };
+  const closeConfirm = () => { modal.classList.remove('show'); overlay.classList.remove('show'); };
+  modal.querySelector('#reloadNoBtn').addEventListener('click', closeConfirm);
+  overlay.addEventListener('click', closeConfirm);
+  modal.querySelector('#reloadYesBtn').addEventListener('click', () => {
+    window.__allowReload = true;
+    location.reload();
+  });
+
+  const findScroller = (el) => {
+    while (el && el !== document.body && el !== document.documentElement) {
+      const cs = getComputedStyle(el);
+      if (/(auto|scroll)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 1) return el;
+      el = el.parentElement;
+    }
+    return null;
+  };
+  const showHint = (dy) => {
+    const p = Math.min(dy / THRESHOLD, 1);
+    hint.style.opacity = String(Math.min(1, dy / 40));
+    hint.style.transform = `translate(-50%, ${Math.min(dy, 140) * 0.45}px)`;
+    hint.firstElementChild.textContent = p >= 1 ? '↑ Relâchez pour recharger' : '↓ Tirez pour recharger';
+    hint.classList.toggle('ready', p >= 1);
+  };
+  const hideHint = () => { hint.style.opacity = '0'; hint.style.transform = 'translate(-50%, 0)'; hint.classList.remove('ready'); };
+
+  document.addEventListener('touchstart', (e) => {
+    tracking = false; pulled = 0;
+    if (e.touches.length !== 1) return;
+    if (modal.classList.contains('show')) return;
+    const t = e.target;
+    if (t.closest && t.closest('.leaflet-container, canvas, input[type="range"], .reorganiser-grid, .image-preview-overlay, .quick-menu-sheet')) return;
+    startY = e.touches[0].clientY; startX = e.touches[0].clientX;
+    const sc = findScroller(t);
+    tracking = sc ? sc.scrollTop <= 0 : window.scrollY <= 0;
+  }, { passive: true });
+
+  document.addEventListener('touchmove', (e) => {
+    if (!tracking) return;
+    const dy = e.touches[0].clientY - startY;
+    const dx = Math.abs(e.touches[0].clientX - startX);
+    if (dy > 0 && dy > dx) {
+      // l'utilisateur tire vers le bas tout en haut : on bloque le geste natif
+      if (e.cancelable) e.preventDefault();
+      pulled = dy;
+      showHint(dy);
+    } else if (dy < -6) {
+      tracking = false; pulled = 0; hideHint(); // il fait défiler normalement vers le bas
+    }
+  }, { passive: false });
+
+  const end = () => {
+    const wasPulled = pulled;
+    tracking = false; pulled = 0; hideHint();
+    if (wasPulled >= THRESHOLD) openConfirm();
+  };
+  document.addEventListener('touchend', end, { passive: true });
+  document.addEventListener('touchcancel', () => { tracking = false; pulled = 0; hideHint(); }, { passive: true });
+}
+
 function init() {
   // Empêche un rafraîchissement accidentel de la page quand un client
   // est en train de parcourir le catalogue (panier non vide ou session
   // client active). Côté admin, aucune restriction car Fuaad a besoin
   // de pouvoir recharger librement.
   window.addEventListener('beforeunload', (e) => {
+    if (window.__allowReload) return; // rechargement confirmé par l'utilisateur
     if (adminUnlocked) return; // pas de blocage côté admin
     if (Object.keys(cart).length > 0 || prefilledClientName) {
       e.preventDefault();
@@ -5071,6 +6309,18 @@ function init() {
     }
   });
 
+  setupPullToRefreshGuard();
+  setupAdminSettingsAccordion();
+  setupAdminBackToTop();
+  setupSettingsPeek();
+  setupBannerEditor();
+  setupOfflineMode();
+  setupCompactHeader();
+  setupPhoneNotifSettings();
+  setupBackupTool();
+  setupImageZoom();
+  document.querySelectorAll('#orderStatusFilter [data-f]').forEach(b => b.addEventListener('click', () => { orderStatusFilter = b.dataset.f; drawAdminOrders(); }));
+  const ceb = document.getElementById('cartEditCancel'); if (ceb) ceb.addEventListener('click', () => { if (confirm('Annuler la modification ?')) cancelEditOrder(); });
   setupSearch();
   setupImagePreview();
   setupAdminLock();
