@@ -585,7 +585,7 @@ function renderCategoryStrip() {
   }
   let chipNum = 0;
   categories.filter(c => !c.hidden).forEach(c => {
-    const count = visibleProducts.filter(p => p.categoryId === c.id && !isBanner(p)).length;
+    const count = catItems(c.id, visibleProducts).filter(p => !isBanner(p)).length;
     // Même numérotation que la mosaïque « Catalogue » : seules les
     // catégories qui contiennent des articles visibles sont numérotées.
     const numHtml = count > 0 ? `<span class="chip-num">${String(++chipNum).padStart(2, '0')}</span>` : '';
@@ -797,7 +797,7 @@ function renderHomeTiles() {
   }
   let tileNum = 0;
   categories.filter(cat => !cat.hidden).forEach(cat => {
-    const items = visibleProducts.filter(p => p.categoryId === cat.id && !isBanner(p));
+    const items = catItems(cat.id, visibleProducts).filter(p => !isBanner(p));
     if (items.length === 0) return;
     tileNum++;
     // Utilise la photo de couverture personnalisée si l'admin en a défini
@@ -846,13 +846,16 @@ function isPromoNow(p) {
   if (p.isPromo) return true;
   return theme.autoPromoLabel !== false && /promo|برومو/.test(normalizeText(p.badgeLabel));
 }
+const NEW_AUTO_SINCE = '2026-11-28T15:50:00+01:00';
 function isNewNow(p) {
   if (isBanner(p)) return false;
   if (p.isNew) return true;
   if (theme.autoNew === false || !p.addedAt) return false;
   const days = Math.max(1, parseInt(theme.autoNewDays, 10) || 30);
   const t = new Date(p.addedAt).getTime();
-  return !isNaN(t) && (Date.now() - t) < days * 86400000;
+  // Remise à zéro : seuls les produits ajoutés APRÈS cette date comptent comme nouveautés automatiques.
+  const since = new Date(theme.newSince || NEW_AUTO_SINCE).getTime();
+  return !isNaN(t) && t >= since && (Date.now() - t) < days * 86400000;
 }
 
 let autoBestRefs = [];       // références, classées de la plus vendue à la moins vendue
@@ -916,7 +919,7 @@ function refreshAutoBestUI(rerender = true) {
    Suit automatiquement les ajouts, suppressions et réordonnancements de catégories. */
 function numberedCategories() {
   const vis = products.filter(isProductVisible);
-  return categories.filter(c => !c.hidden && vis.some(p => p.categoryId === c.id && !isBanner(p)));
+  return categories.filter(c => !c.hidden && catItems(c.id, vis).some(p => !isBanner(p)));
 }
 function categoryFromSearch(term) {
   const m = /^\s*c(?:at(?:[eé]gorie)?)?[\s.#-]*0*(\d{1,3})\s*$/i.exec(term || '');
@@ -927,7 +930,7 @@ function categoryFromSearch(term) {
 }
 function getFilteredProducts() {
   const _sc = categoryFromSearch(searchTerm);
-  if (_sc) return bannersFirst(products.filter(isProductVisible).filter(p => p.categoryId === _sc.id));
+  if (_sc) return bannersFirst(catItems(_sc.id, products.filter(isProductVisible)));
   let list = products.filter(isProductVisible);
   if (activeCategory === 'featured') {
     const _fl = featuredList(list);
@@ -937,7 +940,7 @@ function getFilteredProducts() {
   } else if (activeCategory === 'new') {
     list = list.filter(isNewNow);
   } else if (activeCategory !== 'all') {
-    list = bannersFirst(list.filter(p => p.categoryId === activeCategory));
+    list = bannersFirst(catItems(activeCategory, list));
   }
   if (searchTerm.trim()) {
     const q = searchTerm.trim().toLowerCase();
@@ -994,9 +997,9 @@ function renderGrid() {
       html += `</div>`;
     }
     categories.filter(cat => !cat.hidden).forEach(cat => {
-      const items = bannersFirst(visibleProducts.filter(p => p.categoryId === cat.id));
+      const items = bannersFirst(catItems(cat.id, visibleProducts));
       if (items.length === 0) return;
-      html += `<div class="section-title">${escapeHtml(cat.name)}<button class="share-cat-btn" data-sharecat="${cat.id}" aria-label="Partager ce rayon"><svg class="ic"><use href="#ic-share"/></svg></button></div><div class="grid">`;
+      html += `<div class="section-title">${escapeHtml(cat.name)}<button class="share-cat-btn" data-sharecat="${cat.id}" aria-label="Partager ce rayon"><svg class="ic"><use href="#ic-share"/></svg></button></div>${packOf(cat.id) ? packBarHtml(cat) : ''}<div class="grid">`;
       items.forEach(p => html += productCardHtml(p, bulkEligible));
       html += `</div>`;
     });
@@ -1015,6 +1018,8 @@ function renderGrid() {
     if (_scs) html += `<div class="section-title">${String(numberedCategories().indexOf(_scs) + 1).padStart(2, '0')} · ${escapeHtml(_scs.name)}</div>`;
     const _sc = shareModeOn() && !searchTerm.trim() && categories.find(c => c.id === activeCategory);
     if (_sc) html += `<div class="section-title">${escapeHtml(_sc.name)}<button class="share-cat-btn" data-sharecat="${_sc.id}" aria-label="Partager ce rayon"><svg class="ic"><use href="#ic-share"/></svg></button></div>`;
+    const _pc = !searchTerm.trim() && packOf(activeCategory) && categories.find(c => c.id === activeCategory);
+    if (_pc) html += (_sc ? '' : `<div class="section-title">${escapeHtml(_pc.name)}</div>`) + packBarHtml(_pc);
     html += `<div class="grid">`;
     list.forEach(p => html += productCardHtml(p, bulkEligible));
     html += `</div>`;
@@ -1177,6 +1182,7 @@ async function quickToggleProduct(productId, what) {
   if (!p) return;
   const field = what === 'featured' ? 'featured' : 'out_of_stock';
   const newVal = what === 'featured' ? !p.featured : !p.outOfStock;
+  const _u = undoProductFn(productId);
   try {
     const { error } = await supabaseClient.from('products').update({ [field]: newVal }).eq('id', productId);
     if (error) throw error;
@@ -1186,6 +1192,7 @@ async function quickToggleProduct(productId, what) {
     return;
   }
   if (what === 'featured') p.featured = newVal; else p.outOfStock = newVal;
+  if (_u) pushUndo((what === 'featured' ? 'meilleure vente ' : (newVal ? 'rupture ' : 'remis en stock ')) + p.ref, _u);
   closeQuickMenu();
   if (what === 'stock') {
     // Remplace seulement les cartes de ce produit (pas de saut de défilement)
@@ -2608,7 +2615,7 @@ function setupAdminBackToTop() {
    l'écran : le site reste visible au-dessus et chaque changement
    (thème, nom, sous-titre, logo…) s'y voit immédiatement.
    ========================================================= */
-let settingsPeekFull = false;
+let settingsPeekFull = true; // vrai = panneau normal ; faux = volet du bas avec aperçu (sur demande)
 function syncSettingsPeek() {
   const dr = document.getElementById('adminDrawer');
   if (!dr) return;
@@ -2620,11 +2627,12 @@ function syncSettingsPeek() {
   document.getElementById('overlay').classList.toggle('peek-hidden', !!on);
   const anyDrawer = Array.from(document.querySelectorAll('.drawer.show')).length > 0;
   document.documentElement.classList.toggle('lock-scroll', anyDrawer && !on && !dr.classList.contains('settings-peek'));
+  if (!(dr.classList.contains('show') && active && active.dataset.tab === 'settings')) settingsPeekFull = true; // jamais ouvert en bas automatiquement
   const handle = document.getElementById('peekHandle');
   if (handle) {
     const inSettings = dr.classList.contains('show') && active && active.dataset.tab === 'settings';
     handle.style.display = inSettings ? 'flex' : 'none';
-    handle.querySelector('.ph-act').textContent = settingsPeekFull ? '▼ Voir le site' : '▲ Agrandir';
+    handle.querySelector('.ph-act').textContent = settingsPeekFull ? '▼ Ouvrir l\'aperçu' : '▲ Agrandir';
   }
   if (on && !wasOn) { try { window.scrollTo({ top: 0 }); } catch (e) {} }
   if (!on && wasOn) applyBrandingToPage(); // annule les textes d'essai non enregistrés
@@ -3191,10 +3199,12 @@ async function toggleHideProduct(id) {
   const p = products.find(x => x.id === id);
   if (!p) return;
   const newHidden = !p.hidden;
+  const _u = undoProductFn(id);
   try {
     const { error } = await supabaseClient.from('products').update({ hidden: newHidden }).eq('id', id);
     if (error) throw error;
     p.hidden = newHidden;
+    if (_u) pushUndo((newHidden ? 'masqué ' : 'réaffiché ') + p.ref, _u);
     showToast(newHidden ? `✓ ${p.ref} masqué de la boutique` : `✓ ${p.ref} de nouveau visible`);
     renderAdminProductList();
     renderCategoryStrip();
@@ -3353,9 +3363,19 @@ async function moveCategory(categoryId, action) {
   else if (action === 'down') newIdx = Math.min(categories.length - 1, idx + 1);
   else if (action === 'totop') newIdx = 0;
   else if (action === 'tobottom') newIdx = categories.length - 1;
+  else if (/^pos:\d+$/.test(action)) newIdx = Math.min(categories.length, Math.max(1, parseInt(action.slice(4), 10))) - 1;
 
   if (newIdx === idx) return;
 
+  const _prevOrder = categories.map(c => c.id);
+  pushUndo('ordre des catégories', async () => {
+    const byId = new Map(categories.map(c => [c.id, c]));
+    categories = _prevOrder.map(id => byId.get(id)).filter(Boolean);
+    categories.forEach((c, i) => { c.sort_order = i + 1; });
+    const rs = await Promise.all(categories.map(c => supabaseClient.from('categories').update({ sort_order: c.sort_order }).eq('id', c.id)));
+    if (rs.find(r => r.error)) throw new Error('order');
+    renderAdminCatList(); renderCategoryStrip(); renderGrid(); renderHomeTiles();
+  });
   const [moved] = categories.splice(idx, 1);
   categories.splice(newIdx, 0, moved);
 
@@ -4842,6 +4862,96 @@ function setupBannerTab() {
   document.getElementById('bdDelete').addEventListener('click', deleteBannerEditor);
 }
 
+function siteNumOf(c) { const i = numberedCategories().findIndex(x => x.id === c.id); return i < 0 ? 0 : i + 1; }
+/* =========================================================
+   CATÉGORIES « PACK » : une catégorie qui AFFICHE (sans les déplacer) des produits d'autres rayons.
+   Les produits restent dans leur rayon d'origine ; le pack les relie (prix, photo, stock restent à jour).
+   Un bouton ajoute tout le pack au panier, produit par produit.
+   Définition stockée dans settings.theme_settings.packs = { idCatégorie: [{ id, qty }] }
+   ========================================================= */
+function packOf(catId) { return (theme && theme.packs && Array.isArray(theme.packs[catId])) ? theme.packs[catId] : null; }
+function catItems(catId, list) {
+  const pk = packOf(catId);
+  if (!pk) return list.filter(p => p.categoryId === catId);
+  const byId = new Map(list.map(p => [String(p.id), p]));
+  return pk.map(it => byId.get(String(it.id))).filter(p => p && !isBanner(p));
+}
+function packQty(catId, pid) { const it = (packOf(catId) || []).find(x => String(x.id) === String(pid)); return Math.max(1, parseInt(it && it.qty, 10) || 1); }
+function packTotal(catId) {
+  return catItems(catId, products.filter(isProductVisible)).filter(p => !p.outOfStock)
+    .reduce((s, p) => s + (p.price || 0) * packQty(catId, p.id) * (p.unitStep || 1), 0);
+}
+function packBarHtml(cat) {
+  const items = catItems(cat.id, products.filter(isProductVisible));
+  const ok = items.filter(p => !p.outOfStock).length;
+  return `<div class="pack-bar"><div class="pb-txt"><b>🎁 Pack complet</b><span>${ok} article${ok > 1 ? 's' : ''} · ${fmtPrice(packTotal(cat.id))}</span></div><button class="pb-add" data-addpack="${cat.id}"${ok ? '' : ' disabled'}>Ajouter tout le pack</button></div>`;
+}
+function addPackToCart(catId) {
+  const items = catItems(catId, products.filter(isProductVisible));
+  let added = 0, skipped = 0;
+  items.forEach(p => {
+    if (p.outOfStock) { skipped++; return; }
+    const step = p.unitStep || 1;
+    cart[p.id] = (cart[p.id] || 0) + packQty(catId, p.id) * step;
+    added++;
+  });
+  updateCartUI();
+  items.forEach(p => { try { patchProductCardsInPlace(p.id); } catch (e) {} });
+  showToast(added ? `🎁 Pack ajouté : ${added} article${added > 1 ? 's' : ''}${skipped ? ` (${skipped} indisponible${skipped > 1 ? 's' : ''} ignoré${skipped > 1 ? 's' : ''})` : ''}` : 'Aucun article disponible dans ce pack');
+}
+async function persistPacks() {
+  const nt = Object.assign({}, savedTheme, { packs: theme.packs || {} });
+  const { error } = await supabaseClient.from('settings').update({ theme_settings: nt }).eq('id', 1);
+  if (error) { showToast('⚠️ Erreur lors de l\'enregistrement du pack'); return false; }
+  savedTheme = Object.assign({}, nt);
+  return true;
+}
+function packBoxHtml(c) {
+  const pk = packOf(c.id);
+  let inner = '';
+  if (pk) {
+    inner = `<div class="pack-items">${pk.map(it => {
+      const p = products.find(x => String(x.id) === String(it.id));
+      if (!p) return '';
+      return `<div class="pack-item"><img src="${p.image || ''}" alt="" loading="lazy"><div class="pi-n">${escapeHtml(p.name)}<small>Réf. ${escapeHtml(p.ref)} · ${escapeHtml(catNameOf(p.categoryId))}</small></div><input type="number" class="pack-qty" min="1" value="${Math.max(1, parseInt(it.qty, 10) || 1)}" data-cat-id="${c.id}" data-pid="${p.id}" title="Quantité (lots)"><button class="pack-del" data-cat-id="${c.id}" data-pid="${p.id}" title="Retirer du pack">✕</button></div>`;
+    }).join('') || '<div class="pack-empty">Aucun produit : cherchez-en un ci-dessous.</div>'}</div>
+      <input type="text" class="pack-search" data-cat-id="${c.id}" placeholder="➕ Ajouter un produit (nom ou référence)…" autocomplete="off">
+      <div class="pack-results" data-cat-id="${c.id}"></div>`;
+  }
+  return `<div class="pack-box"><div class="bg-remove-toggle" style="margin:0;"><div class="lb">🎁 Catégorie « Pack »<small>Affiche des produits d'autres rayons, sans les déplacer · bouton « Ajouter tout le pack »</small></div><label class="switch"><input type="checkbox" class="pack-toggle" data-cat-id="${c.id}" ${pk ? 'checked' : ''}><span class="track"></span></label></div>${inner}</div>`;
+}
+function catNameOf(id) { const c = categories.find(x => x.id === id); return c ? c.name : '—'; }
+function wirePackBoxes(list) {
+  const rerender = (cid) => { renderAdminCatList(); const d = document.querySelector(`#adminCatList .pack-toggle[data-cat-id="${cid}"]`); const det = d && d.closest('details'); if (det) det.open = true; renderCategoryStrip(); renderGrid(); renderHomeTiles(); };
+  list.addEventListener('change', async (e) => {
+    const t = e.target;
+    if (t.classList.contains('pack-toggle')) {
+      theme.packs = theme.packs || {};
+      if (t.checked) theme.packs[t.dataset.catId] = [];
+      else { if (!confirm('Retirer le mode Pack ? (les produits ne sont pas supprimés)')) { t.checked = true; return; } delete theme.packs[t.dataset.catId]; }
+      await persistPacks(); rerender(t.dataset.catId);
+    } else if (t.classList.contains('pack-qty')) {
+      const it = (packOf(t.dataset.catId) || []).find(x => String(x.id) === t.dataset.pid);
+      if (it) { it.qty = Math.max(1, parseInt(t.value, 10) || 1); t.value = it.qty; await persistPacks(); renderGrid(); }
+    }
+  });
+  list.addEventListener('input', (e) => {
+    const t = e.target;
+    if (!t.classList.contains('pack-search')) return;
+    const q = t.value.trim().toLowerCase(), box = list.querySelector(`.pack-results[data-cat-id="${t.dataset.catId}"]`);
+    if (!q) { box.innerHTML = ''; return; }
+    const have = new Set((packOf(t.dataset.catId) || []).map(x => String(x.id)));
+    const res = products.filter(p => !isBanner(p) && !have.has(String(p.id)) && ((p.name || '').toLowerCase().includes(q) || (p.ref || '').toLowerCase().includes(q))).slice(0, 8);
+    box.innerHTML = res.length ? res.map(p => `<button class="pack-add" data-cat-id="${t.dataset.catId}" data-pid="${p.id}"><img src="${p.image || ''}" alt=""><span>${escapeHtml(p.name)}<small>${escapeHtml(p.ref)} · ${escapeHtml(catNameOf(p.categoryId))}</small></span><b>+</b></button>`).join('') : '<div class="pack-empty">Aucun résultat</div>';
+  });
+  list.addEventListener('click', async (e) => {
+    const add = e.target.closest('.pack-add'), del = e.target.closest('.pack-del');
+    if (add) { const pk = packOf(add.dataset.catId); if (pk) { pk.push({ id: add.dataset.pid, qty: 1 }); await persistPacks(); rerender(add.dataset.catId); const s = document.querySelector(`#adminCatList .pack-search[data-cat-id="${add.dataset.catId}"]`); if (s) s.focus(); } }
+    else if (del) { const cid = del.dataset.catId; theme.packs[cid] = (packOf(cid) || []).filter(x => String(x.id) !== del.dataset.pid); await persistPacks(); rerender(cid); }
+  });
+}
+document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-addpack]'); if (b) { e.preventDefault(); addPackToCart(b.dataset.addpack); } });
+
 function renderAdminCatList() {
   const list = document.getElementById('adminCatList');
   if (categories.length === 0) {
@@ -4850,7 +4960,7 @@ function renderAdminCatList() {
   }
   let html = '';
   categories.forEach((c, idx) => {
-    const count = products.filter(p => p.categoryId === c.id).length;
+    const count = packOf(c.id) ? packOf(c.id).length : products.filter(p => p.categoryId === c.id).length;
     const hasBulk = c.bulkThresholdQty && c.bulkPrice != null;
     const isFirst = idx === 0;
     const isLast = idx === categories.length - 1;
@@ -4868,6 +4978,14 @@ function renderAdminCatList() {
         <button class="admin-icon-btn ${c.hidden ? 'active-hide' : ''}" data-hidecat="${c.id}" title="${c.hidden ? 'Réafficher cette catégorie' : 'Masquer cette catégorie'}">${c.hidden ? '👁️‍🗨️' : '👁️'}</button>
         <button class="admin-icon-btn danger" data-delcat="${c.id}">🗑</button>
       </div>
+      <div class="cat-pos-row">
+        <span class="cat-pos-badge">#${idx + 1}</span>
+        ${siteNumOf(c) ? `<span class="cat-pos-site">N° du site : ${String(siteNumOf(c)).padStart(2, '0')}</span>` : `<span class="cat-pos-site">sans numéro (vide ou masquée)</span>`}
+        <span class="cat-pos-go-wrap">Aller à
+          <input type="number" class="cat-pos-input" min="1" max="${categories.length}" value="${idx + 1}" inputmode="numeric" data-cat-id="${c.id}">
+          <button class="cat-pos-go" data-cat-id="${c.id}">OK</button>
+        </span>
+      </div>
       <details class="cat-advanced">
         <summary>⚙️ Réglages avancés${hasBulk ? ' · tarif de gros actif' : ''}</summary>
         <div class="cat-cover-box">
@@ -4883,6 +5001,7 @@ function renderAdminCatList() {
             <input type="file" accept="image/*" class="cat-cover-input" data-cat-id="${c.id}" style="display:none;">
           </div>
         </div>
+        ${packBoxHtml(c)}
         <div class="bulk-pricing-box">
           <div class="bg-remove-toggle" style="margin:0;">
             <div class="lb">Tarif de gros par palier
@@ -4925,7 +5044,7 @@ function renderAdminCatList() {
   list.innerHTML = html;
   observeCardsForScrollReveal('.cat-manage-card');
 
-  list.querySelectorAll('input[data-cat-id]:not(.bulk-toggle):not(.bulk-threshold):not(.bulk-price):not(.cat-cover-input):not(.cb-input)').forEach(inp => {
+  list.querySelectorAll('input[data-cat-id]:not(.bulk-toggle):not(.bulk-threshold):not(.bulk-price):not(.cat-cover-input):not(.cb-input):not(.cat-pos-input):not(.pack-qty):not(.pack-search):not(.pack-toggle)').forEach(inp => {
     inp.addEventListener('change', async () => {
       const cat = categories.find(c => c.id === inp.dataset.catId);
       if (cat && inp.value.trim()) {
@@ -4941,6 +5060,16 @@ function renderAdminCatList() {
   list.querySelectorAll('[data-hidecat]').forEach(btn => {
     btn.addEventListener('click', () => toggleHideCategory(btn.dataset.hidecat));
   });
+  if (!list._packWired) { list._packWired = true; wirePackBoxes(list); }
+  list.querySelectorAll('.cat-pos-go').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const inp = list.querySelector(`.cat-pos-input[data-cat-id="${btn.dataset.catId}"]`);
+      const n = parseInt(inp && inp.value, 10);
+      if (!n || n < 1 || n > categories.length) { showToast('Position entre 1 et ' + categories.length); return; }
+      moveCategory(btn.dataset.catId, 'pos:' + n);
+    });
+  });
+  list.querySelectorAll('.cat-pos-input').forEach(inp => inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); list.querySelector(`.cat-pos-go[data-cat-id="${inp.dataset.catId}"]`).click(); } }));
   list.querySelectorAll('[data-movecat]').forEach(btn => {
     btn.addEventListener('click', () => moveCategory(btn.dataset.catId, btn.dataset.movecat));
   });
@@ -5678,6 +5807,7 @@ function setupThemeControls() {
       // sauvegarde automatique de l'apparence actuelle avant d'écraser
       const _snap = makeThemeSnapshot('Avant enregistrement');
       const _bl = savedTheme.backups || [];
+      newTheme.packs = (theme.packs || savedTheme.packs || {});
       newTheme.backups = (_bl[0] && JSON.stringify(_bl[0].data) === JSON.stringify(_snap.data)) ? _bl : [_snap, ..._bl].slice(0, MAX_BACKUPS);
       const { error } = await supabaseClient.from('settings').update({ theme_settings: newTheme }).eq('id', 1);
       if (error) throw error;
@@ -6128,6 +6258,7 @@ function setupProductFormSave() {
         }
         const p = products.find(x => x.id === editingProductId);
         savedPrev = Object.assign({}, p);
+        { const _uf = undoProductFn(p.id); if (_uf) pushUndo('modification de ' + p.ref, _uf); }
         p.cardSize = cardSize; p.badgeLabel = badgeLabel;
         p.name = name; p.ref = ref; p.price = price; p.categoryId = categoryId;
         p.image = finalImageUrl; p.unitStep = unitStep; p.unitLabel = unitLabel; p.size = size;
@@ -6426,7 +6557,7 @@ async function restoreThemeBackup(snap) {
   if (!confirm('Restaurer cette apparence ? L\'apparence actuelle sera d\'abord sauvegardée.')) return;
   const cur = makeThemeSnapshot('Avant restauration');
   const bl = [cur, ...(savedTheme.backups || [])].slice(0, MAX_BACKUPS);
-  const nt = Object.assign({}, DEFAULT_THEME, snap.data.theme || {}, { ntfyTopic: savedTheme.ntfyTopic || '', backups: bl });
+  const nt = Object.assign({}, DEFAULT_THEME, snap.data.theme || {}, { ntfyTopic: savedTheme.ntfyTopic || '', packs: savedTheme.packs || theme.packs || {}, backups: bl });
   const upd = { theme_settings: nt };
   if (snap.data.background_image) upd.background_image = snap.data.background_image;
   if (snap.data.shop_name) upd.shop_name = snap.data.shop_name;
@@ -6829,7 +6960,7 @@ function shareProduct(id) {
 }
 function shareCategory(catId) {
   const cat = categories.find(c => c.id === catId); if (!cat) return;
-  const n = products.filter(p => p.categoryId === catId && isProductVisible(p) && !isBanner(p)).length;
+  const n = catItems(catId, products.filter(isProductVisible)).filter(p => !isBanner(p)).length;
   doShare(cat.name, `${cat.name} (${n} articles) — Souvenirs de Paris : choisissez et commandez ici`, categoryShareUrl(catId));
 }
 /* Mode partage : les boutons de partage n'existent que si Fuaad les active (admin → Réglages).
@@ -6846,8 +6977,8 @@ function refreshShareMode(rerender) {
   const st = document.getElementById('shareModeStatus'), btn = document.getElementById('shareModeBtn');
   const paint = () => {
     const left = shareUntil() - Date.now();
-    if (st) st.textContent = left > 0 ? `Actif · s'éteint dans ${fmtMmSs(left)}` : 'Désactivé';
-    if (btn) { btn.textContent = left > 0 ? '⏹ Arrêter le partage' : '📤 Activer 5 minutes'; btn.classList.toggle('btn-secondary', left > 0); btn.classList.toggle('btn-primary', !(left > 0)); }
+    if (st) { st.textContent = left > 0 ? `Partage actif · s'éteint dans ${fmtMmSs(left)}` : 'Partage désactivé · les clients ne voient pas les boutons de partage'; st.classList.toggle('on', left > 0); }
+    if (btn) { btn.textContent = left > 0 ? '⏹ Arrêter le partage' : '📤 Activer le partage (5 min)'; btn.classList.toggle('sm-on', left > 0); }
     if (left <= 0) { clearInterval(shareTick); if (document.documentElement.classList.contains('share-on')) { refreshShareMode(true); } }
   };
   paint();
@@ -6909,6 +7040,67 @@ function setupRupturesTab() {
   const si = document.getElementById('rupturesSearch');
   if (si) si.addEventListener('input', renderRupturesTab);
   updateRupturesCount();
+}
+
+/* =========================================================
+   ANNULER (Undo) : annule une modification de produit ou de catégorie pendant 5 minutes
+   ========================================================= */
+const UNDO_TTL = 5 * 60 * 1000;
+let undoStack = [], undoChipTimer = 0;
+const PROD_COLS = { ref: 'ref', name: 'name', price: 'price', categoryId: 'category_id', image: 'image', unitStep: 'unit_step', unitLabel: 'unit_label', size: 'size', cardSize: 'card_size', badgeLabel: 'badge_label', outOfStock: 'out_of_stock', featured: 'featured', isNew: 'is_new', isPromo: 'is_promo', hidden: 'hidden' };
+function pushUndo(label, fn) {
+  undoStack.push({ label, fn, t: Date.now() });
+  if (undoStack.length > 15) undoStack.shift();
+  showUndoChip(); paintUndoRow();
+}
+function liveUndo() { const now = Date.now(); undoStack = undoStack.filter(u => now - u.t < UNDO_TTL); return undoStack[undoStack.length - 1] || null; }
+function showUndoChip() {
+  const u = liveUndo(), c = document.getElementById('undoChip');
+  if (!u || !c) return;
+  c.querySelector('span').textContent = '↶ Annuler : ' + u.label;
+  c.classList.add('show');
+  clearTimeout(undoChipTimer); undoChipTimer = setTimeout(() => c.classList.remove('show'), 12000);
+}
+function paintUndoRow() {
+  const r = document.getElementById('undoRow'); if (!r) return;
+  const u = liveUndo();
+  r.style.display = u ? 'flex' : 'none';
+  if (u) r.querySelector('span').textContent = '↶ Annuler : ' + u.label;
+}
+async function doUndo() {
+  const u = liveUndo(); if (!u) { showToast('Rien à annuler'); return; }
+  undoStack.pop();
+  document.getElementById('undoChip').classList.remove('show');
+  try { await u.fn(); showToast('↶ Annulé : ' + u.label); }
+  catch (e) { console.error(e); showToast('⚠️ Impossible d\'annuler'); }
+  paintUndoRow();
+}
+function refreshAfterProductChange() {
+  try { renderAdminProductList(); } catch (e) {}
+  try { renderCategoryStrip(); renderGrid(); renderHomeTiles(); } catch (e) {}
+  try { renderRupturesTab(); } catch (e) {}
+  try { renderBannersTab(); } catch (e) {}
+}
+/* mémorise l'état actuel d'un produit et renvoie la fonction qui le remet */
+function undoProductFn(id) {
+  const p = products.find(x => x.id === id); if (!p) return null;
+  const prev = Object.assign({}, p);
+  return async () => {
+    const cur = products.find(x => x.id === id); if (!cur) return;
+    const upd = {}; Object.keys(PROD_COLS).forEach(k => { upd[PROD_COLS[k]] = prev[k] === undefined ? null : prev[k]; });
+    const { error } = await supabaseClient.from('products').update(upd).eq('id', id);
+    if (error) throw error;
+    Object.assign(cur, prev); refreshAfterProductChange();
+  };
+}
+function setupUndo() {
+  const chip = document.createElement('button');
+  chip.id = 'undoChip'; chip.className = 'undo-chip'; chip.innerHTML = '<span></span>';
+  chip.addEventListener('click', doUndo);
+  document.body.appendChild(chip);
+  const row = document.getElementById('undoRow');
+  if (row) row.addEventListener('click', doUndo);
+  setInterval(paintUndoRow, 20000);
 }
 
 function setupSharing() {
@@ -6973,6 +7165,7 @@ function init() {
   setupCarteTab();
   setupBannerTab();
   setupSharing();
+  setupUndo();
   setupRupturesTab();
   setupShareMode();
   setupReorganiserTab();

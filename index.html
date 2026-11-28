@@ -2088,6 +2088,47 @@ html.share-on .share-prod-btn{display:flex !important;}
 
 /* Bannière : toujours sur toute la largeur de la grille (2 colonnes sur téléphone, 3 sur iPad/zoom réduit) */
 .grid > .banner-card{grid-column:1/-1;}
+
+.share-mode-status{font-size:11.5px;color:var(--brass);text-align:center;margin:7px 0 2px;font-weight:600;}
+.share-mode-status.on{color:#3d6b3d;font-weight:800;}
+#shareModeBtn.sm-on{background:#3d6b3d;color:#fff;border-color:#3d6b3d;}
+.cat-pos-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 2px 2px;}
+.cat-pos-badge{background:var(--navy);color:#fff;border-radius:999px;font-weight:800;font-size:12px;padding:4px 11px;}
+.cat-pos-site{font-size:11px;color:var(--brass);font-weight:700;}
+.cat-pos-go-wrap{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--brass);font-weight:700;}
+.cat-pos-input{width:58px;box-sizing:border-box;border-radius:10px;border:1.5px solid rgba(140,112,72,0.3);padding:7px 8px;font-size:14px;font-weight:700;text-align:center;font-family:'Jost';background:#fff;color:var(--ink);}
+.cat-pos-go{border:none;border-radius:10px;background:var(--mustard);color:#fff;font-weight:800;font-size:12.5px;padding:8px 13px;}
+
+/* ===== Packs ===== */
+.pack-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px;padding:12px 14px;border-radius:16px;background:linear-gradient(135deg,#1B2A45,#2D4268);color:#fff;box-shadow:0 6px 16px rgba(27,42,69,0.28);}
+.pb-txt{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.pb-txt b{font-size:14px;}
+.pb-txt span{font-size:12px;opacity:.85;font-weight:600;}
+.pb-add{flex:none;border:none;border-radius:12px;background:linear-gradient(135deg,#E9B24A,#C98A1E);color:#1B2A45;font:800 13px Jost,sans-serif;padding:11px 14px;touch-action:manipulation;}
+.pb-add:active{transform:scale(.96);}
+.pb-add:disabled{opacity:.5;}
+.pack-box{margin:0 0 12px;padding:12px;border-radius:14px;background:rgba(27,42,69,0.05);border:1px solid rgba(27,42,69,0.1);}
+.pack-items{margin-top:10px;display:flex;flex-direction:column;gap:6px;}
+.pack-item{display:flex;align-items:center;gap:9px;padding:6px;border-radius:12px;background:#fff;}
+.pack-item img{width:42px;height:42px;border-radius:8px;object-fit:contain;flex:none;background:#fafafa;}
+.pi-n{flex:1;min-width:0;font-weight:700;font-size:12.5px;line-height:1.2;}
+.pi-n small{display:block;font-weight:600;font-size:10.5px;color:var(--brass);margin-top:2px;}
+.pack-qty{width:54px;flex:none;box-sizing:border-box;border-radius:10px;border:1.5px solid rgba(140,112,72,0.3);padding:7px 4px;text-align:center;font:800 14px Jost,sans-serif;}
+.pack-del{flex:none;width:30px;height:30px;border-radius:50%;border:none;background:rgba(178,59,46,0.12);color:var(--brick);font-weight:800;}
+.pack-search{width:100%;box-sizing:border-box;margin-top:10px;border-radius:12px;border:1.5px solid rgba(140,112,72,0.3);padding:11px 13px;font-size:14px;font-family:'Jost';background:#fff;}
+.pack-results{display:flex;flex-direction:column;gap:5px;margin-top:6px;}
+.pack-add{display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:12px;border:1px dashed rgba(216,154,44,0.7);background:#fffaf0;text-align:left;}
+.pack-add img{width:36px;height:36px;border-radius:8px;object-fit:contain;background:#fff;}
+.pack-add span{flex:1;font-weight:700;font-size:12.5px;line-height:1.2;color:var(--ink);}
+.pack-add small{display:block;font-weight:600;font-size:10.5px;color:var(--brass);}
+.pack-add b{font-size:18px;color:var(--mustard-deep);}
+.pack-empty{font-size:12px;color:var(--brass);padding:8px 2px;}
+
+/* ===== Annuler ===== */
+.undo-chip{position:fixed;left:50%;bottom:150px;transform:translateX(-50%) translateY(16px);z-index:2000;opacity:0;pointer-events:none;border:none;border-radius:999px;background:var(--navy,#1B2A45);color:#fff;font:800 13.5px Jost,sans-serif;padding:12px 20px;box-shadow:0 8px 24px rgba(0,0,0,0.35);max-width:90vw;transition:opacity .25s,transform .25s;touch-action:manipulation;}
+.undo-chip span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.undo-chip.show{opacity:1;pointer-events:auto;transform:translateX(-50%);}
+.undo-row{width:100%;display:flex;align-items:center;justify-content:center;margin-top:8px;border:1.5px dashed rgba(27,42,69,0.35);background:rgba(27,42,69,0.06);color:var(--ink);border-radius:14px;padding:11px;font:800 13px Jost,sans-serif;}
 </style>
 </head>
 <body>
@@ -2496,6 +2537,9 @@ html.share-on .share-prod-btn{display:flex !important;}
           </label>
         </div>
         <button class="btn-primary" id="newProductBtn">+ Ajouter un produit</button>
+        <button class="btn-secondary" id="shareModeBtn" style="margin-top:8px;width:100%;border-radius:14px;">📤 Activer le partage (5 min)</button>
+        <button class="undo-row" id="undoRow" style="display:none;"><span></span></button>
+        <div id="shareModeStatus" class="share-mode-status">Partage désactivé · les clients ne voient pas les boutons de partage</div>
         <div class="form-group" style="margin-top:14px;">
           <label>Rechercher par référence ou nom</label>
           <input type="text" id="adminProductSearch" placeholder="Ex. MAT221">
@@ -2651,12 +2695,6 @@ html.share-on .share-prod-btn{display:flex !important;}
       </div>
 
       <div id="tabSettings" style="display:none;">
-        <div class="admin-section-label">📤 Partage au client</div>
-        <div class="size-guide" style="padding:14px;">
-          <p style="margin:0 0 10px;">Les boutons de partage (produit et rayon) sont cachés pour les clients. Activez-les ici pour envoyer un lien : ils disparaissent tout seuls après 5 minutes.</p>
-          <div id="shareModeStatus" style="font-weight:800;font-size:13px;color:var(--ink);margin-bottom:10px;">Désactivé</div>
-          <button class="btn-primary" id="shareModeBtn">📤 Activer 5 minutes</button>
-        </div>
         <div class="admin-section-label">📐 Tailles de photos conseillées</div>
         <div class="size-guide">
           <div class="sg-row"><b>Normale</b><span>1000 × 1000 px</span><i>carré 1:1</i></div>
@@ -3477,6 +3515,6 @@ html.share-on .share-prod-btn{display:flex !important;}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 <script src="config.js"></script>
-<script src="app.js?v=20261128d"></script>
+<script src="app.js?v=20261128e"></script>
 </body>
 </html>
