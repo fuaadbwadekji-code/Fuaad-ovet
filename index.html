@@ -2044,6 +2044,47 @@ html[data-bigcard-fit="cover"] .csp-card.w .csp-img{aspect-ratio:2/1;}
 .bd-presets button{border-radius:12px;background:rgba(255,255,255,0.9);}
 #newBannerBtn{padding:14px;font-size:15px;font-weight:800;border-radius:14px;}
 .bd-card{border-radius:16px;background:rgba(255,255,255,0.85);box-shadow:0 2px 8px rgba(30,25,15,0.06);border:none;}
+
+.size-guide{background:rgba(255,255,255,0.85);border-radius:16px;box-shadow:0 2px 8px rgba(30,25,15,0.05);padding:6px 14px 12px;margin-bottom:18px;}
+.sg-row{display:grid;grid-template-columns:78px 1fr;gap:0 10px;padding:9px 0;border-bottom:1px solid rgba(140,112,72,0.16);align-items:baseline;}
+.sg-row b{font-size:13px;color:var(--ink);grid-row:span 2;}
+.sg-row span{font-weight:800;font-size:13.5px;color:var(--mustard-deep);}
+.sg-row i{font-style:normal;font-size:11.5px;color:var(--brass);}
+.size-guide p{font-size:11.5px;color:var(--brass);line-height:1.5;margin:10px 0 0;}
+
+/* ===== Étoiles : cadre doré des meilleures ventes ===== */
+.ticket.is-best{box-shadow:0 0 0 1.5px rgba(216,154,44,0.85),0 6px 16px rgba(216,154,44,0.22);}
+.ticket.is-best .ticket-img-wrap::after{content:'★';position:absolute;right:8px;bottom:8px;z-index:4;width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,#E9B24A,#C98A1E);color:#fff;font-size:12px;line-height:22px;text-align:center;box-shadow:0 2px 6px rgba(120,80,10,0.35);pointer-events:none;}
+
+/* ===== Partage ===== */
+.share-cat-btn{margin-left:auto;order:3;flex:none;width:32px;height:32px;border-radius:50%;border:1px solid rgba(140,112,72,0.3);background:rgba(255,255,255,0.85);color:var(--mustard-deep);display:inline-flex;align-items:center;justify-content:center;padding:0;touch-action:manipulation;}
+.share-cat-btn .ic{width:16px;height:16px;}
+.share-cat-btn:active{transform:scale(.9);background:#f4ead2;}
+.section-title .share-cat-btn{order:3;}
+.share-prod-btn{margin-top:10px;display:flex;align-items:center;justify-content:center;gap:8px;border-radius:14px;}
+.share-prod-btn .ic{width:17px;height:17px;}
+
+/* Partage : caché par défaut, visible seulement en « mode partage » */
+.share-cat-btn,.share-prod-btn{display:none !important;}
+html.share-on .share-cat-btn{display:inline-flex !important;}
+html.share-on .share-prod-btn{display:flex !important;}
+
+/* ===== Onglet Ruptures ===== */
+.rp-count{display:inline-block;min-width:18px;padding:0 5px;margin-left:3px;border-radius:999px;background:var(--brick);color:#fff;font-size:10.5px;font-weight:800;line-height:18px;text-align:center;}
+.rp-count:empty{display:none;}
+#rupturesSearch{width:100%;box-sizing:border-box;border-radius:12px;border:1.5px solid rgba(140,112,72,0.28);background:rgba(255,255,255,0.9);padding:11px 13px;font-size:14px;font-family:'Jost';color:var(--ink);outline:none;}
+#rupturesSearch:focus{border-color:var(--mustard);box-shadow:0 0 0 3px rgba(216,154,44,0.18);}
+.rp-cat{font-family:'Fraunces',serif;font-style:italic;font-weight:700;font-size:14px;color:var(--mustard-deep);margin:16px 2px 8px;}
+.rp-row{display:flex;gap:11px;align-items:center;padding:10px;margin-bottom:8px;border-radius:16px;background:rgba(255,255,255,0.88);box-shadow:0 2px 8px rgba(30,25,15,0.06);}
+.rp-row img{width:54px;height:54px;border-radius:10px;object-fit:contain;background:#fff;flex:none;filter:grayscale(.6);opacity:.8;}
+.rp-info{flex:1;min-width:0;}
+.rp-name{font-weight:700;font-size:13.5px;color:var(--ink);line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+.rp-ref{font-size:11px;color:var(--brass);margin-top:2px;}
+.rp-acts{display:flex;flex-direction:column;gap:6px;flex:none;}
+.rp-acts button{border:none;border-radius:10px;padding:8px 10px;font:800 12px Jost,sans-serif;touch-action:manipulation;}
+.rp-ok{background:#3d6b3d;color:#fff;}
+.rp-ed{background:rgba(27,42,69,0.08);color:var(--ink);}
+.rp-empty{padding:30px 14px;text-align:center;color:var(--brass);font-size:13px;border:1.5px dashed rgba(27,42,69,0.2);border-radius:14px;}
 </style>
 </head>
 <body>
@@ -2067,6 +2108,12 @@ html[data-bigcard-fit="cover"] .csp-card.w .csp-img{aspect-ratio:2/1;}
   <!-- Notifications / cloche -->
   <symbol id="ic-banner" viewBox="0 0 24 24">
     <rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="M21 16l-5.2-5.2L8 19"/>
+  </symbol>
+  <symbol id="ic-share" viewBox="0 0 24 24">
+    <path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/>
+  </symbol>
+  <symbol id="ic-stock" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>
   </symbol>
   <symbol id="ic-bell" viewBox="0 0 24 24">
     <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
@@ -2408,6 +2455,7 @@ html[data-bigcard-fit="cover"] .csp-card.w .csp-img{aspect-ratio:2/1;}
         <button class="tab-btn active" data-tab="orders"><svg class="ic"><use href="#ic-orders"/></svg>Cmdes</button>
         <button class="tab-btn" data-tab="products"><svg class="ic"><use href="#ic-products"/></svg>Produits</button>
         <button class="tab-btn" data-tab="categories"><svg class="ic"><use href="#ic-categories"/></svg>Catég.</button>
+        <button class="tab-btn" data-tab="ruptures"><svg class="ic"><use href="#ic-stock"/></svg>Ruptures <span id="rupturesTabCount" class="rp-count"></span></button>
         <button class="tab-btn" data-tab="bannieres"><svg class="ic"><use href="#ic-banner"/></svg>Bannières</button>
         <button class="tab-btn" data-tab="commissions"><svg class="ic"><use href="#ic-commission"/></svg>Commis.</button>
         <button class="tab-btn" data-tab="ventes"><svg class="ic"><use href="#ic-ventes"/></svg>Ventes</button>
@@ -2463,6 +2511,13 @@ html[data-bigcard-fit="cover"] .csp-card.w .csp-img{aspect-ratio:2/1;}
         </div>
         <div class="admin-section-label">Mes catégories</div>
         <div id="adminCatList"></div>
+      </div>
+
+      <div id="tabRuptures" style="display:none;">
+        <div class="admin-section-label">⊘ Produits indisponibles</div>
+        <p class="notifications-intro">Tous les produits marqués « indisponible » (rupture de stock) : retrouvez-les vite pour les remettre en stock ou les modifier.</p>
+        <div class="search-wrap" style="margin:0 0 12px;"><input type="text" id="rupturesSearch" placeholder="Rechercher parmi les ruptures…" autocomplete="off"></div>
+        <div id="rupturesList"></div>
       </div>
 
       <div id="tabBannieres" style="display:none;">
@@ -2593,6 +2648,22 @@ html[data-bigcard-fit="cover"] .csp-card.w .csp-img{aspect-ratio:2/1;}
       </div>
 
       <div id="tabSettings" style="display:none;">
+        <div class="admin-section-label">📤 Partage au client</div>
+        <div class="size-guide" style="padding:14px;">
+          <p style="margin:0 0 10px;">Les boutons de partage (produit et rayon) sont cachés pour les clients. Activez-les ici pour envoyer un lien : ils disparaissent tout seuls après 5 minutes.</p>
+          <div id="shareModeStatus" style="font-weight:800;font-size:13px;color:var(--ink);margin-bottom:10px;">Désactivé</div>
+          <button class="btn-primary" id="shareModeBtn">📤 Activer 5 minutes</button>
+        </div>
+        <div class="admin-section-label">📐 Tailles de photos conseillées</div>
+        <div class="size-guide">
+          <div class="sg-row"><b>Normale</b><span>1000 × 1000 px</span><i>carré 1:1</i></div>
+          <div class="sg-row"><b>Large</b><span>1600 × 800 px</span><i>2 produits en largeur · 2:1</i></div>
+          <div class="sg-row"><b>Haute</b><span>640 × 1600 px</span><i>2 produits en hauteur · 2:5</i></div>
+          <div class="sg-row"><b>Grande</b><span>1400 × 1200 px</span><i>4 cases · 7:6</i></div>
+          <div class="sg-row"><b>Bannière</b><span>1600 × 730 px</span><i>en haut d'une catégorie</i></div>
+          <div class="sg-row"><b>Logo</b><span>512 × 512 px</span><i>PNG fond transparent</i></div>
+          <p>💡 Au-delà de 1600 px, la photo est réduite automatiquement. Une photo plus petite reste nette mais peut être légèrement floue en « Grande ». L'outil de recadrage du formulaire produit découpe la photo à la forme exacte de la carte.</p>
+        </div>
         <div class="admin-section-label">Apparence</div>
         <div class="form-group">
           <label>Logo de la boutique</label>
@@ -3403,6 +3474,6 @@ html[data-bigcard-fit="cover"] .csp-card.w .csp-img{aspect-ratio:2/1;}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 <script src="config.js"></script>
-<script src="app.js?v=20261128b"></script>
+<script src="app.js?v=20261128c"></script>
 </body>
 </html>

@@ -559,6 +559,11 @@ async function loadAllData() {
    centre toute seule (défilement fluide) pour laisser voir — et toucher —
    la suivante. Le défilement n'est jamais remis à zéro par un re-rendu. */
 let lastStripCategory = null;
+function clearSearchBox() {
+  searchTerm = '';
+  const i = document.getElementById('searchInput'); if (i) i.value = '';
+  const c = document.getElementById('searchClear'); if (c) c.style.display = 'none';
+}
 function renderCategoryStrip() {
   const strip = document.getElementById('catStrip');
   const prevScroll = strip.scrollLeft;
@@ -587,6 +592,7 @@ function renderCategoryStrip() {
     html += `<button class="cat-chip ${count > 0 ? 'has-num' : ''} ${activeCategory === c.id ? 'active' : ''}" data-cat="${c.id}">${numHtml}${escapeHtml(c.name)} <span class="count">${count}</span></button>`;
   });
   strip.innerHTML = html;
+  if (typeof updateRupturesCount === 'function') updateRupturesCount();
   strip.scrollLeft = prevScroll; // le re-rendu ne doit pas faire revenir la barre au début
   if (lastStripCategory !== activeCategory) {
     const firstDraw = lastStripCategory === null;
@@ -602,6 +608,7 @@ function renderCategoryStrip() {
   strip.querySelectorAll('.cat-chip[data-cat]').forEach(btn => {
     btn.addEventListener('click', () => {
       activeCategory = btn.dataset.cat;
+      clearSearchBox();
       window.scrollTo({ top: 0, behavior: 'instant' });
       // requestAnimationFrame laisse le navigateur terminer le scroll et
       // la mise à jour visuelle des chips avant de lancer le rendu de la
@@ -809,9 +816,12 @@ function renderHomeTiles() {
   container.querySelectorAll('.home-tile').forEach(tile => {
     tile.addEventListener('click', () => {
       activeCategory = tile.dataset.cat;
+      clearSearchBox();
       renderCategoryStrip();
       renderGrid();
       closeDrawer('catalogueDrawer');
+      const toTop = () => { try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, 0); } };
+      toTop(); requestAnimationFrame(() => { toTop(); setTimeout(toTop, 120); });
     });
   });
 }
@@ -901,7 +911,23 @@ function refreshAutoBestUI(rerender = true) {
   }
 }
 
+/* Recherche par numéro de rayon : « c06 », « c6 », « cat 6 »… affiche le rayon portant ce numéro
+   (même numérotation que la barre de catégories et le catalogue), quel que soit le rayon ouvert.
+   Suit automatiquement les ajouts, suppressions et réordonnancements de catégories. */
+function numberedCategories() {
+  const vis = products.filter(isProductVisible);
+  return categories.filter(c => !c.hidden && vis.some(p => p.categoryId === c.id && !isBanner(p)));
+}
+function categoryFromSearch(term) {
+  const m = /^\s*c(?:at(?:[eé]gorie)?)?[\s.#-]*0*(\d{1,3})\s*$/i.exec(term || '');
+  if (!m) return null;
+  const q = term.trim().toLowerCase();
+  if (products.some(p => p.ref && p.ref.toLowerCase() === q)) return null; // une vraie référence garde la priorité
+  return numberedCategories()[parseInt(m[1], 10) - 1] || null;
+}
 function getFilteredProducts() {
+  const _sc = categoryFromSearch(searchTerm);
+  if (_sc) return bannersFirst(products.filter(isProductVisible).filter(p => p.categoryId === _sc.id));
   let list = products.filter(isProductVisible);
   if (activeCategory === 'featured') {
     const _fl = featuredList(list);
@@ -970,7 +996,7 @@ function renderGrid() {
     categories.filter(cat => !cat.hidden).forEach(cat => {
       const items = bannersFirst(visibleProducts.filter(p => p.categoryId === cat.id));
       if (items.length === 0) return;
-      html += `<div class="section-title">${escapeHtml(cat.name)}</div><div class="grid">`;
+      html += `<div class="section-title">${escapeHtml(cat.name)}<button class="share-cat-btn" data-sharecat="${cat.id}" aria-label="Partager ce rayon"><svg class="ic"><use href="#ic-share"/></svg></button></div><div class="grid">`;
       items.forEach(p => html += productCardHtml(p, bulkEligible));
       html += `</div>`;
     });
@@ -985,6 +1011,10 @@ function renderGrid() {
     featuredList(visibleProducts).forEach(p => html += productCardHtml(p, bulkEligible));
     html += `</div>`;
   } else {
+    const _scs = categoryFromSearch(searchTerm);
+    if (_scs) html += `<div class="section-title">${String(numberedCategories().indexOf(_scs) + 1).padStart(2, '0')} · ${escapeHtml(_scs.name)}</div>`;
+    const _sc = shareModeOn() && !searchTerm.trim() && categories.find(c => c.id === activeCategory);
+    if (_sc) html += `<div class="section-title">${escapeHtml(_sc.name)}<button class="share-cat-btn" data-sharecat="${_sc.id}" aria-label="Partager ce rayon"><svg class="ic"><use href="#ic-share"/></svg></button></div>`;
     html += `<div class="grid">`;
     list.forEach(p => html += productCardHtml(p, bulkEligible));
     html += `</div>`;
@@ -1313,7 +1343,7 @@ function productCardHtml(p, bulkEligible) {
   }
 
   return `
-  <div class="ticket${cardSizeClass(p)}" data-id="${p.id}">
+  <div class="ticket${cardSizeClass(p)}${isFeatured(p) ? ' is-best' : ''}" data-id="${p.id}">
     <div class="ticket-main">
       <div class="ticket-img-wrap" data-detailid="${p.id}"${bigWrapStyle(p)}>
         <img src="${img}" alt="${escapeHtml(p.name)}" loading="lazy" decoding="async">
@@ -1559,7 +1589,8 @@ function openProductDetail(id) {
   if (_dw && p.image) { _dw.classList.add('zoomable'); _dw.addEventListener('click', () => openImagePreview(p.image, p.name, p.ref)); }
   const footer = document.getElementById('productDetailFooter');
   if (p.outOfStock) {
-    footer.innerHTML = `<button class="btn-secondary" disabled style="opacity:0.5;">Indisponible</button>`;
+    footer.innerHTML = `<button class="btn-secondary" disabled style="opacity:0.5;">Indisponible</button>
+      <button class="btn-secondary share-prod-btn" data-shareprod="${p.id}"><svg class="ic"><use href="#ic-share"/></svg> Partager ce produit</button>`;
   } else {
     footer.innerHTML = `
       <div class="qty-control" style="justify-content:center;margin-bottom:12px;background:var(--paper-dim, #F7F4EE);">
@@ -1568,6 +1599,7 @@ function openProductDetail(id) {
         <button class="qty-plus" data-id="${p.id}" style="width:38px;height:38px;font-size:18px;">+</button>
       </div>
       <button class="btn-primary" id="detailAddToCartBtn" data-id="${p.id}">Ajouter au panier</button>
+      <button class="btn-secondary share-prod-btn" data-shareprod="${p.id}"><svg class="ic"><use href="#ic-share"/></svg> Partager ce produit</button>
     `;
     footer.querySelector('.qty-minus').addEventListener('click', () => { addToCart(p.id, -1); openProductDetail(p.id); });
     footer.querySelector('.qty-plus').addEventListener('click', () => { addToCart(p.id, 1); openProductDetail(p.id); });
@@ -2626,7 +2658,7 @@ function setupAdminTabs() {
       } catch (e) {}
       setTimeout(syncSettingsPeek, 0);
       if (btn.dataset.tab === 'settings') { renderBackupList(); const ni = document.getElementById('ntfyTopicInput'); if (ni && document.activeElement !== ni) ni.value = (theme && theme.ntfyTopic) || ''; }
-      ['orders', 'products', 'categories', 'bannieres', 'commissions', 'ventes', 'vip', 'reorganiser', 'clients', 'settings'].forEach(t => {
+      ['orders', 'products', 'categories', 'ruptures', 'bannieres', 'commissions', 'ventes', 'vip', 'reorganiser', 'clients', 'settings'].forEach(t => {
         const panel = document.getElementById('tab' + capitalize(t));
         if (!panel) return;
         if (t === btn.dataset.tab) {
@@ -2646,6 +2678,9 @@ function setupAdminTabs() {
       // avec une copie locale obsolète.
       if (btn.dataset.tab === 'products') {
         await refreshAdminProducts();
+      }
+      if (btn.dataset.tab === 'ruptures') {
+        renderRupturesTab();
       }
       if (btn.dataset.tab === 'bannieres') {
         renderBannersTab();
@@ -3095,7 +3130,7 @@ function renderAdminProductList() {
     html += `
     <div class="admin-product-row-wrap">
       <div class="admin-product-row${p.hidden ? ' hidden-product-row' : ''}">
-        <img src="${p.image || ''}" alt="">
+        <img src="${p.image || ''}" alt="" loading="lazy" decoding="async">
         <div class="info">
           <div class="nm">${escapeHtml(p.name)}</div>
           <div class="meta">Réf. ${escapeHtml(p.ref)} · ${fmtPrice(p.price)} · ${cat ? escapeHtml(cat.name) : '—'}${unitInfo}${badges}</div>
@@ -6626,12 +6661,6 @@ function setupImageZoom() {
 }
 
 function setupImagePreview() {
-  document.addEventListener('click', (e) => {
-    const bc = e.target.closest && e.target.closest('.banner-card');
-    if (!bc) return;
-    const p = products.find(x => String(x.id) === bc.dataset.bannerid);
-    if (p && p.image) openImagePreview(p.image, p.name === 'Bannière' ? '' : p.name, '');
-  });
   // Délégation d'événement sur le conteneur principal — fonctionne
   // même quand la grille est reconstruite par renderGrid().
   const container = document.getElementById('gridContainer');
@@ -6641,7 +6670,7 @@ function setupImagePreview() {
   // Double-toucher (mobile/tablette) — 300ms entre deux touchers
   container.addEventListener('touchend', (e) => {
     const img = e.target.closest('.ticket-img-wrap img');
-    if (!img) return;
+    if (!img || img.closest('.banner-card')) return;
     const now = Date.now();
     if (now - lastTap < 300 && lastTarget === img) {
       e.preventDefault();
@@ -6768,6 +6797,143 @@ function setupPullToRefreshGuard() {
   document.addEventListener('touchcancel', () => { tracking = false; pulled = 0; hideHint(); }, { passive: true });
 }
 
+/* =========================================================
+   PARTAGE — produit ou rayon complet, par lien (WhatsApp, SMS, mail…)
+   Le lien ouvre le catalogue directement sur le produit ou le rayon ;
+   le client peut alors ajouter au panier et commander normalement.
+   ========================================================= */
+function shareBaseUrl() { return location.origin + location.pathname.replace(/index\.html$/, ''); }
+function productShareUrl(p) { return shareBaseUrl() + '?p=' + encodeURIComponent(p.ref); }
+function categoryShareUrl(catId) { return shareBaseUrl() + '?cat=' + encodeURIComponent(catId); }
+async function doShare(title, text, url, imageUrl) {
+  try {
+    if (navigator.share) {
+      const data = { title, text, url };
+      if (imageUrl && navigator.canShare) {
+        try {
+          const blob = await (await fetch(imageUrl)).blob();
+          const f = new File([blob], 'ovet.jpg', { type: blob.type || 'image/jpeg' });
+          if (navigator.canShare({ files: [f] })) { data.files = [f]; }
+        } catch (e) { /* image inaccessible : on partage le lien seul */ }
+      }
+      await navigator.share(data);
+      return;
+    }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text + '\n' + url); showToast('🔗 Lien copié'); }
+  catch (e) { prompt('Copiez ce lien :', url); }
+}
+function shareProduct(id) {
+  const p = products.find(x => String(x.id) === String(id)); if (!p) return;
+  doShare(p.name, `${p.name} — ${fmtPrice(p.price)} · Souvenirs de Paris`, productShareUrl(p), p.image);
+}
+function shareCategory(catId) {
+  const cat = categories.find(c => c.id === catId); if (!cat) return;
+  const n = products.filter(p => p.categoryId === catId && isProductVisible(p) && !isBanner(p)).length;
+  doShare(cat.name, `${cat.name} (${n} articles) — Souvenirs de Paris : choisissez et commandez ici`, categoryShareUrl(catId));
+}
+/* Mode partage : les boutons de partage n'existent que si Fuaad les active (admin → Réglages).
+   Ils restent visibles 5 minutes puis disparaissent tout seuls. */
+const SHARE_MS = 5 * 60 * 1000;
+let shareTimer = 0, shareTick = 0;
+function shareUntil() { try { return parseInt(localStorage.getItem('ovet_share_until') || '0', 10) || 0; } catch (e) { return 0; } }
+function shareModeOn() { return Date.now() < shareUntil(); }
+function fmtMmSs(ms) { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function refreshShareMode(rerender) {
+  const on = shareModeOn();
+  document.documentElement.classList.toggle('share-on', on);
+  clearTimeout(shareTimer); clearInterval(shareTick);
+  const st = document.getElementById('shareModeStatus'), btn = document.getElementById('shareModeBtn');
+  const paint = () => {
+    const left = shareUntil() - Date.now();
+    if (st) st.textContent = left > 0 ? `Actif · s'éteint dans ${fmtMmSs(left)}` : 'Désactivé';
+    if (btn) { btn.textContent = left > 0 ? '⏹ Arrêter le partage' : '📤 Activer 5 minutes'; btn.classList.toggle('btn-secondary', left > 0); btn.classList.toggle('btn-primary', !(left > 0)); }
+    if (left <= 0) { clearInterval(shareTick); if (document.documentElement.classList.contains('share-on')) { refreshShareMode(true); } }
+  };
+  paint();
+  if (on) { shareTick = setInterval(paint, 1000); shareTimer = setTimeout(() => refreshShareMode(true), shareUntil() - Date.now() + 50); }
+  if (rerender) { try { renderGrid(); } catch (e) {} const d = document.getElementById('productDetailDrawer'); }
+}
+function setShareMode(on) {
+  try { if (on) localStorage.setItem('ovet_share_until', String(Date.now() + SHARE_MS)); else localStorage.removeItem('ovet_share_until'); } catch (e) { showToast('Impossible d\'activer le partage'); return; }
+  refreshShareMode(true);
+  showToast(on ? '📤 Partage activé pour 5 minutes' : 'Partage désactivé');
+}
+function setupShareMode() {
+  const btn = document.getElementById('shareModeBtn');
+  if (btn) btn.addEventListener('click', () => setShareMode(!shareModeOn()));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshShareMode(true); });
+  refreshShareMode(false);
+}
+
+/* =========================================================
+   ONGLET « RUPTURES » : tous les produits indisponibles
+   ========================================================= */
+function outOfStockProducts() { return products.filter(p => p.outOfStock && !isBanner(p)); }
+function updateRupturesCount() {
+  const el = document.getElementById('rupturesTabCount');
+  if (el) el.textContent = outOfStockProducts().length || '';
+}
+function renderRupturesTab() {
+  const box = document.getElementById('rupturesList');
+  updateRupturesCount();
+  if (!box) return;
+  const q = ((document.getElementById('rupturesSearch') || {}).value || '').trim().toLowerCase();
+  let list = outOfStockProducts();
+  if (q) list = list.filter(p => (p.name || '').toLowerCase().includes(q) || (p.ref || '').toLowerCase().includes(q));
+  if (!list.length) {
+    box.innerHTML = `<div class="rp-empty">${q ? 'Aucun résultat.' : '🎉 Aucun produit indisponible : tout est en stock.'}</div>`;
+    return;
+  }
+  const order = categories.map(c => c.id);
+  const groups = {};
+  list.forEach(p => { (groups[p.categoryId] = groups[p.categoryId] || []).push(p); });
+  const ids = Object.keys(groups).sort((x, y) => (order.indexOf(x) < 0 ? 999 : order.indexOf(x)) - (order.indexOf(y) < 0 ? 999 : order.indexOf(y)));
+  box.innerHTML = ids.map(cid => {
+    const cat = categories.find(c => c.id === cid);
+    return `<div class="rp-cat">${cat ? escapeHtml(cat.name) : 'Sans catégorie'} · ${groups[cid].length}</div>` + groups[cid].map(p => `
+      <div class="rp-row" data-id="${p.id}">
+        <img src="${p.image || ''}" alt="" loading="lazy">
+        <div class="rp-info"><div class="rp-name">${escapeHtml(p.name)}</div><div class="rp-ref">Réf. ${escapeHtml(p.ref)}${p.hidden ? ' · Masqué' : ''}</div></div>
+        <div class="rp-acts"><button class="rp-ok" data-rp-stock="${p.id}">✓ En stock</button><button class="rp-ed" data-rp-edit="${p.id}">✎ Modifier</button></div>
+      </div>`).join('');
+  }).join('');
+}
+function setupRupturesTab() {
+  const box = document.getElementById('rupturesList'); if (!box) return;
+  box.addEventListener('click', async (e) => {
+    const s = e.target.closest('[data-rp-stock]'), ed = e.target.closest('[data-rp-edit]');
+    if (s) { await quickToggleProduct(s.dataset.rpStock, 'stock'); renderRupturesTab(); }
+    else if (ed) openProductForm(ed.dataset.rpEdit);
+  });
+  const si = document.getElementById('rupturesSearch');
+  if (si) si.addEventListener('input', renderRupturesTab);
+  updateRupturesCount();
+}
+
+function setupSharing() {
+  document.addEventListener('click', (e) => {
+    const c = e.target.closest && e.target.closest('[data-sharecat]');
+    if (c) { e.preventDefault(); e.stopPropagation(); shareCategory(c.dataset.sharecat); return; }
+    const pr = e.target.closest && e.target.closest('[data-shareprod]');
+    if (pr) { e.preventDefault(); shareProduct(pr.dataset.shareprod); }
+  }, true);
+}
+function applyDeepLink() {
+  try {
+    const q = new URLSearchParams(location.search);
+    const cat = q.get('cat'), ref = q.get('p');
+    if (cat && categories.some(c => c.id === cat)) {
+      activeCategory = cat; renderCategoryStrip(); renderGrid();
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    } else if (ref) {
+      const p = products.find(x => x.ref === ref && isProductVisible(x));
+      if (p) { activeCategory = p.categoryId; renderCategoryStrip(); renderGrid(); window.scrollTo({ top: 0, behavior: 'instant' }); setTimeout(() => openProductDetail(p.id), 250); }
+    }
+    if (cat || ref) { try { history.replaceState(null, '', shareBaseUrl()); } catch (e) {} }
+  } catch (e) { console.warn('Lien partagé', e); }
+}
+
 function init() {
   // Empêche un rafraîchissement accidentel de la page quand un client
   // est en train de parcourir le catalogue (panier non vide ou session
@@ -6806,6 +6972,9 @@ function init() {
   setupVentesTab();
   setupCarteTab();
   setupBannerTab();
+  setupSharing();
+  setupRupturesTab();
+  setupShareMode();
   setupReorganiserTab();
   setupClientsTab();
   setupAssignClientModal();
@@ -6820,7 +6989,7 @@ function init() {
   setupCheckout();
   setupSignaturePad();
   setupGeneralUI();
-  loadAllData();
+  Promise.resolve(loadAllData()).then(applyDeepLink);
 }
 
 document.addEventListener('DOMContentLoaded', init);
