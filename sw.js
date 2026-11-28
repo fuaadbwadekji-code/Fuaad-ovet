@@ -3,12 +3,10 @@
 const V = 'v1';
 const SHELL = 'ovet-shell-' + V, DATA = 'ovet-data-' + V, ASSETS = 'ovet-assets-' + V, IMGS = 'ovet-img-' + V;
 const KEEP = [SHELL, DATA, ASSETS, IMGS];
-const SHELL_URLS = ['./', 'index.html', 'app.js?v=20261128a', 'config.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
+const SHELL_URLS = ['./', 'index.html', 'app.js?v=20261128b', 'config.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 const LIBS = [
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
-  'https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js',
-  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
-  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'
+  'https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js'
 ];
 const DATA_RE = /\/rest\/v1\/(products|categories|settings)(\?|$)/;
 

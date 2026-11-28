@@ -1973,6 +1973,77 @@ html[data-bigcard-fit="cover"] .csp-card.w .csp-img::before,html[data-bigcard-fi
 html[data-bigcard-fit="cover"] .ticket.size-wide .ticket-img-wrap{aspect-ratio:2/1;}
 html[data-bigcard-fit="cover"] .csp-card.w .csp-img{aspect-ratio:2/1;}
 .crop-stage canvas{height:auto;}
+
+/* ===== Bannière d'une catégorie (onglet Catég.) ===== */
+.cat-banner{margin:8px 0 2px;border:1px solid rgba(27,42,69,0.14);border-radius:12px;background:rgba(255,255,255,0.55);}
+.cat-banner>summary{list-style:none;cursor:pointer;padding:11px 12px;font-weight:700;font-size:13.5px;color:var(--ink);display:flex;align-items:center;gap:6px;}
+.cat-banner>summary::-webkit-details-marker{display:none;}
+.cat-banner>summary em{font-style:normal;font-weight:600;font-size:12px;color:var(--brass);margin-left:auto;}
+.cat-banner[open]>summary{border-bottom:1px solid rgba(27,42,69,0.1);}
+.cb-body{padding:12px;}
+.cb-row{display:flex;gap:12px;align-items:center;}
+.cb-thumb{width:112px;height:66px;flex:none;border-radius:10px;background:#f1ece0;border:1px dashed rgba(27,42,69,0.25);display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:11px;color:var(--brass);text-align:center;}
+.cb-thumb img{width:100%;height:100%;object-fit:cover;}
+.cb-actions{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;}
+.cb-opts{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:8px;margin-top:10px;}
+.cb-opts label{display:flex;flex-direction:column;gap:3px;font-size:11.5px;font-weight:700;color:var(--brass);}
+.cb-opts select{width:100%;min-width:0;box-sizing:border-box;font-size:13px;padding:8px 6px;border-radius:9px;border:1px solid rgba(27,42,69,0.2);background:#fff;color:var(--ink);}
+.cb-del{margin-top:10px;width:100%;border:none;background:transparent;color:var(--brick);font-weight:700;font-size:12.5px;padding:8px;}
+.cb-hint{margin-top:9px;font-size:11.5px;color:var(--brass);line-height:1.4;}
+
+/* ===== Section Bannières ===== */
+#cardSizePicker .cs-opt[data-size="banner"]{display:none;}
+.bd-list{margin-top:14px;display:flex;flex-direction:column;gap:10px;}
+.bd-card{display:flex;gap:12px;align-items:center;padding:10px;border-radius:14px;background:rgba(255,255,255,0.7);border:1px solid rgba(27,42,69,0.1);}
+.bd-card.off{opacity:.62;}
+.bd-thumb{width:96px;height:58px;flex:none;border-radius:10px;overflow:hidden;background:var(--bn-bg,#1B2A45);display:flex;align-items:center;justify-content:center;color:#fff;font:700 11px Jost,sans-serif;text-align:center;line-height:1.2;}
+.bd-thumb img{width:100%;height:100%;object-fit:cover;display:block;}
+.bd-info{flex:1;min-width:0;}
+.bd-name{font-weight:700;font-size:13.5px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.bd-cat{font-size:11.5px;color:var(--brass);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.bd-chip{display:inline-block;margin-top:5px;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:#e5efe5;color:#3d6b3d;}
+.bd-chip.off{background:#eee;color:#777;}.bd-chip.plan{background:#e8eefb;color:#3E5C8A;}.bd-chip.exp{background:#f6e3e0;color:var(--brick);}
+.bd-acts{display:flex;flex-direction:column;gap:6px;flex:none;}
+.bd-acts .admin-icon-btn{width:34px;height:34px;}
+.bd-empty{padding:26px 14px;text-align:center;color:var(--brass);font-size:13px;line-height:1.5;border:1.5px dashed rgba(27,42,69,0.2);border-radius:14px;}
+#bannerEditDrawer .drawer-body{padding-top:0;}
+.bd-preview-wrap{position:sticky;top:0;z-index:5;margin:0 -16px 12px;padding:10px 16px 12px;background:var(--paper,#F7F4EE);border-bottom:1px solid rgba(27,42,69,0.1);box-shadow:0 6px 14px rgba(20,20,30,0.08);}
+.bd-preview-label{font-size:11px;font-weight:700;color:var(--brass);margin-bottom:6px;text-transform:uppercase;letter-spacing:.6px;}
+#bannerEditDrawer .banner-card{grid-column:1/-1;cursor:default;}
+#bannerEditDrawer .bd-preview{display:block;}
+.bd-block{margin-bottom:16px;padding:13px;border-radius:14px;background:rgba(255,255,255,0.55);border:1px solid rgba(27,42,69,0.09);}
+.bd-h{font-weight:800;font-size:13.5px;color:var(--ink);margin-bottom:10px;}
+.bd-h small{font-weight:600;color:var(--brass);}
+.bd-tip{font-size:11.5px;color:var(--brass);line-height:1.45;margin-top:9px;}
+.bd-link{display:block;margin:8px auto 0;border:none;background:none;color:var(--brick);font-weight:700;font-size:12.5px;}
+#bannerEditDrawer textarea{width:100%;box-sizing:border-box;border-radius:12px;border:1.5px solid rgba(140,112,72,0.28);padding:11px 13px;font-size:14px;font-family:'Jost';background:rgba(255,255,255,0.8);color:var(--ink);resize:vertical;}
+#bannerEditDrawer input[type=text],#bannerEditDrawer input[type=date]{width:100%;box-sizing:border-box;}
+.bd-presets-label{font-size:11.5px;font-weight:700;color:var(--brass);margin:12px 0 6px;}
+.bd-presets{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;}
+.bd-presets button{border:1.5px solid rgba(27,42,69,0.16);background:#fff;border-radius:10px;padding:9px 0;font:700 12px Jost,sans-serif;color:var(--ink);}
+.bd-presets button:active{background:#f4ead2;}
+
+/* Éditeur de bannière : même style que le formulaire produit */
+#bannerEditDrawer select,#bannerEditDrawer input[type="text"],#bannerEditDrawer input[type="date"],#bannerEditDrawer textarea{
+  width:100%;box-sizing:border-box;border-radius:12px;border:1.5px solid rgba(140,112,72,0.28);background:rgba(255,255,255,0.9);
+  padding:11px 13px;font-size:14px;font-family:'Jost';color:var(--ink);outline:none;-webkit-appearance:none;appearance:none;}
+#bannerEditDrawer select{background-image:linear-gradient(45deg,transparent 50%,var(--brass) 50%),linear-gradient(135deg,var(--brass) 50%,transparent 50%);background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%;background-size:5px 5px;background-repeat:no-repeat;padding-right:32px;}
+#bannerEditDrawer input:focus,#bannerEditDrawer select:focus,#bannerEditDrawer textarea:focus{border-color:var(--mustard);box-shadow:0 0 0 3px rgba(216,154,44,0.18);}
+#bannerEditDrawer .bn-row span,#bannerEditDrawer .bn-range span{color:var(--brass);font-size:11.5px;font-weight:800;letter-spacing:.3px;}
+#bannerEditDrawer .bn-row{margin-top:0;margin-bottom:12px;}
+#bannerEditDrawer .bn-row:last-child{margin-bottom:0;}
+#bannerEditDrawer .bn-range{margin-top:4px;margin-bottom:12px;}
+#bannerEditDrawer input[type=range]{accent-color:var(--mustard);}
+#bannerEditDrawer .bn-row input[type=color]{height:44px;border-radius:12px;}
+#bannerEditDrawer .bd-block{background:rgba(255,255,255,0.85);border-radius:16px;box-shadow:0 2px 8px rgba(30,25,15,0.05);border:1px solid rgba(140,112,72,0.16);}
+#bannerEditDrawer .bd-h{font-family:'Cormorant Garamond',serif;font-size:17px;font-style:italic;color:var(--ink);}
+#bannerEditDrawer .image-drop{border-radius:14px;}
+#bannerEditDrawer .bg-remove-toggle{background:rgba(255,255,255,0.85);border-radius:14px;box-shadow:0 2px 8px rgba(30,25,15,0.05);}
+#bdSave{position:sticky;bottom:6px;z-index:6;border-radius:14px;padding:15px;font-size:15px;font-weight:800;box-shadow:0 8px 20px rgba(216,154,44,0.45);}
+#bdDelete{border-radius:14px;width:100%;}
+.bd-presets button{border-radius:12px;background:rgba(255,255,255,0.9);}
+#newBannerBtn{padding:14px;font-size:15px;font-weight:800;border-radius:14px;}
+.bd-card{border-radius:16px;background:rgba(255,255,255,0.85);box-shadow:0 2px 8px rgba(30,25,15,0.06);border:none;}
 </style>
 </head>
 <body>
@@ -1994,6 +2065,9 @@ html[data-bigcard-fit="cover"] .csp-card.w .csp-img{aspect-ratio:2/1;}
     <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
   </symbol>
   <!-- Notifications / cloche -->
+  <symbol id="ic-banner" viewBox="0 0 24 24">
+    <rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="M21 16l-5.2-5.2L8 19"/>
+  </symbol>
   <symbol id="ic-bell" viewBox="0 0 24 24">
     <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
     <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
@@ -2334,11 +2408,10 @@ html[data-bigcard-fit="cover"] .csp-card.w .csp-img{aspect-ratio:2/1;}
         <button class="tab-btn active" data-tab="orders"><svg class="ic"><use href="#ic-orders"/></svg>Cmdes</button>
         <button class="tab-btn" data-tab="products"><svg class="ic"><use href="#ic-products"/></svg>Produits</button>
         <button class="tab-btn" data-tab="categories"><svg class="ic"><use href="#ic-categories"/></svg>Catég.</button>
-        <button class="tab-btn" data-tab="notifications"><svg class="ic"><use href="#ic-bell"/></svg><span id="notificationsTabBadge" class="tab-badge" style="display:none;">0</span>Notifs</button>
+        <button class="tab-btn" data-tab="bannieres"><svg class="ic"><use href="#ic-banner"/></svg>Bannières</button>
         <button class="tab-btn" data-tab="commissions"><svg class="ic"><use href="#ic-commission"/></svg>Commis.</button>
         <button class="tab-btn" data-tab="ventes"><svg class="ic"><use href="#ic-ventes"/></svg>Ventes</button>
         <button class="tab-btn" data-tab="vip"><svg class="ic"><use href="#ic-vip"/></svg>VIP</button>
-        <button class="tab-btn" data-tab="carte"><svg class="ic"><use href="#ic-map"/></svg>Carte</button>
         <button class="tab-btn" data-tab="reorganiser"><svg class="ic"><use href="#ic-reorganiser"/></svg>Ordre</button>
         <button class="tab-btn" data-tab="clients"><svg class="ic"><use href="#ic-clients"/></svg>Clients</button>
         <button class="tab-btn" data-tab="settings"><svg class="ic"><use href="#ic-settings"/></svg>Réglages</button>
@@ -2392,10 +2465,11 @@ html[data-bigcard-fit="cover"] .csp-card.w .csp-img{aspect-ratio:2/1;}
         <div id="adminCatList"></div>
       </div>
 
-      <div id="tabNotifications" style="display:none;">
-        <div class="admin-section-label">🔔 Nouvelles commandes</div>
-        <p class="notifications-intro">Chaque commande confirmée apparaît ici, même si quelqu'un d'autre l'a passée à votre place. Reste affichée jusqu'à ce que vous la supprimiez vous-même avec le ✕.</p>
-        <div id="adminNotificationsList"></div>
+      <div id="tabBannieres" style="display:none;">
+        <div class="admin-section-label">🖼️ Bannières</div>
+        <p class="notifications-intro">Une bannière apparaît tout en haut d'une catégorie, sur la largeur de 2 produits : idéale pour une promo, une offre ou une explication. Photo seule ou avec texte, couleurs et dates d'affichage.</p>
+        <button class="btn-primary" id="newBannerBtn">+ Nouvelle bannière</button>
+        <div id="adminBannerList" class="bd-list"></div>
       </div>
 
       <div id="tabCommissions" style="display:none;">
@@ -2444,24 +2518,6 @@ html[data-bigcard-fit="cover"] .csp-card.w .csp-img{aspect-ratio:2/1;}
         <div class="admin-section-label" style="margin-top:24px;">😴 Magasins inactifs</div>
         <p class="notifications-intro">Magasins n'ayant pas commandé depuis plus de 30 jours.</p>
         <div id="inactiveShopsList"></div>
-      </div>
-
-      <div id="tabCarte" style="display:none;">
-        <div class="admin-section-label">🗺️ Carte de mes magasins</div>
-        <p class="notifications-intro">Ajoutez l'adresse de chaque magasin pour le voir apparaître sur la carte. La taille du point reflète le total de ses commandes.</p>
-        <div id="shopMapContainer" class="shop-map-container"></div>
-        <div class="admin-section-label" style="margin-top:18px;">Ajouter / modifier un point</div>
-        <div class="form-group">
-          <label>Nom du magasin (exact)</label>
-          <input type="text" id="mapShopNameInput" placeholder="Ex. Hasnaa Souvenirs">
-        </div>
-        <div class="form-group" style="position:relative;">
-          <label>Adresse</label>
-          <input type="text" id="mapShopAddressInput" placeholder="Ex. 15 Rue de la Paix, 75002 Paris" autocomplete="off">
-          <div id="addressSuggestionsBox" class="address-suggestions-box"></div>
-        </div>
-        <button class="btn-primary" id="saveMapShopBtn" style="margin-top:6px;">📍 Localiser et enregistrer</button>
-        <div id="mapShopsList" style="margin-top:16px;"></div>
       </div>
 
       <div id="tabReorganiser" style="display:none;">
@@ -3251,6 +3307,78 @@ html[data-bigcard-fit="cover"] .csp-card.w .csp-img{aspect-ratio:2/1;}
   </div>
 </div>
 
+<!-- Éditeur de bannière -->
+<div class="drawer" id="bannerEditDrawer">
+  <div class="drawer-header">
+    <h2 id="bdTitleH">Nouvelle bannière</h2>
+    <button class="drawer-close" data-close="bannerEditDrawer"><svg class="ic"><use href="#ic-x"/></svg></button>
+  </div>
+  <div class="drawer-body">
+    <div class="bd-preview-wrap"><div class="bd-preview-label">Aperçu dans le catalogue</div><div id="bdPreview" class="grid bd-preview"></div></div>
+
+    <div class="bd-block">
+      <div class="bd-h">📷 Photo</div>
+      <div class="image-drop" id="bdDrop">
+        <img id="bdImagePreview" style="display:none;">
+        <div id="bdImagePlaceholder"><div class="ph">📷</div><div class="lb">Touchez pour ajouter une photo</div></div>
+        <input type="file" accept="image/*" id="bdImageFile">
+      </div>
+      <button type="button" class="bd-link" id="bdRemoveImg" style="display:none;">Retirer la photo (fond de couleur)</button>
+      <div class="bd-tip">💡 Idéal : une photo large, environ <b>1600 × 730 px</b>. Avec « Hauteur : selon la photo », elle s'affiche entière, sans coupe.</div>
+    </div>
+
+    <div class="bd-block">
+      <div class="bd-h">📍 Où et comment</div>
+      <div class="bn-row" style="grid-template-columns:1fr;"><div><span>Catégorie (la bannière s'affiche en haut)</span><select id="bdCat"></select></div></div>
+      <div class="bn-row">
+        <div><span>Hauteur</span><select id="bdHeight"><option value="auto">Selon la photo</option><option value="short">Courte</option><option value="medium">Moyenne</option><option value="tall">Haute</option></select></div>
+        <div><span>Photo</span><select id="bdFit"><option value="cover">Remplir</option><option value="contain">Entière</option></select></div>
+      </div>
+    </div>
+
+    <div class="bd-block">
+      <div class="bd-h">✍️ Texte <small>(facultatif)</small></div>
+      <textarea id="bdTitle" rows="2" placeholder="Titre (ex. Offre spéciale -20%)"></textarea>
+      <input type="text" id="bdSub" placeholder="Sous-titre (ex. dès 3 pièces achetées)" style="margin-top:8px;">
+      <div class="bd-presets-label">Styles rapides</div>
+      <div class="bd-presets">
+        <button type="button" data-preset="nuit">🌙 Nuit</button>
+        <button type="button" data-preset="promo">🔥 Promo</button>
+        <button type="button" data-preset="clair">☀️ Clair</button>
+        <button type="button" data-preset="or">✨ Doré</button>
+      </div>
+      <div class="bn-row">
+        <div><span>Couleur du texte</span><input type="color" id="bdTc" value="#FFFFFF"></div>
+        <div><span>Couleur de fond</span><input type="color" id="bdBg" value="#1B2A45"></div>
+      </div>
+      <div class="bn-range"><span>Taille du titre</span><b id="bdTsVal">30px</b><input type="range" id="bdTs" min="14" max="64" value="30"></div>
+      <div class="bn-range"><span>Taille du sous-titre</span><b id="bdSsVal">14px</b><input type="range" id="bdSs" min="10" max="30" value="14"></div>
+      <div class="bn-range"><span>Assombrir la photo (pour bien lire le texte)</span><b id="bdOvVal">35%</b><input type="range" id="bdOv" min="0" max="80" value="35"></div>
+      <div class="bn-row">
+        <div><span>Alignement</span><select id="bdAlign"><option value="left">Gauche</option><option value="center">Centre</option><option value="right">Droite</option></select></div>
+        <div><span>Position verticale</span><select id="bdVAlign"><option value="top">Haut</option><option value="center">Milieu</option><option value="bottom">Bas</option></select></div>
+      </div>
+      <div class="bn-row" style="grid-template-columns:1fr;"><div><span>Police</span><select id="bdFont"><option value="serif">Élégante (italique)</option><option value="sans">Moderne (gras)</option></select></div></div>
+    </div>
+
+    <div class="bd-block">
+      <div class="bd-h">📅 Affichage</div>
+      <div class="bg-remove-toggle" style="margin:0 0 10px;">
+        <div class="lb">Bannière visible<small>Désactivez pour la masquer sans la supprimer</small></div>
+        <label class="switch"><input type="checkbox" id="bdVisible" checked><span class="track"></span></label>
+      </div>
+      <div class="bn-row">
+        <div><span>À partir du (facultatif)</span><input type="date" id="bdFrom"></div>
+        <div><span>Jusqu'au (facultatif)</span><input type="date" id="bdTo"></div>
+      </div>
+      <div class="bd-tip">Exemple : une promo du 1er au 15 décembre s'affiche et disparaît toute seule.</div>
+    </div>
+
+    <button class="btn-primary" id="bdSave" style="margin-top:6px;">Enregistrer la bannière</button>
+    <button class="btn-secondary" id="bdDelete" style="display:none;margin-top:8px;color:var(--brick);">🗑 Supprimer cette bannière</button>
+  </div>
+</div>
+
 <div class="drawer" id="cropDrawer">
   <div class="drawer-header">
     <h2 id="cropTitle">Recadrer la photo</h2>
@@ -3275,8 +3403,6 @@ html[data-bigcard-fit="cover"] .csp-card.w .csp-img{aspect-ratio:2/1;}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 <script src="config.js"></script>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="app.js?v=20261128a"></script>
+<script src="app.js?v=20261128b"></script>
 </body>
 </html>

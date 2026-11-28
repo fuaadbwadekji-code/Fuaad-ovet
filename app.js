@@ -308,7 +308,7 @@ function escapeHtml(s) {
 /* Bannière = « produit » photo seule : 2 colonnes, en tête de sa catégorie, sans prix ni bouton */
 function isBanner(p) { return !!p && p.cardSize === 'banner'; }
 function bannersFirst(arr) { return arr.filter(isBanner).concat(arr.filter(p => !isBanner(p))); }
-const BANNER_DEFAULTS = { title: '', sub: '', tc: '#FFFFFF', bg: '#1B2A45', ov: 35, ts: 30, ss: 14, al: 'left', va: 'center', h: 'auto', fit: 'cover', font: 'serif' };
+const BANNER_DEFAULTS = { title: '', sub: '', tc: '#FFFFFF', bg: '#1B2A45', ov: 35, ts: 30, ss: 14, al: 'left', va: 'center', h: 'auto', fit: 'cover', font: 'serif', from: '', to: '' };
 function parseBannerCfg(p) {
   const s = p && p.badgeLabel;
   if (s && s.indexOf('BNR:') === 0) { try { return Object.assign({}, BANNER_DEFAULTS, JSON.parse(s.slice(4))); } catch (e) {} }
@@ -370,8 +370,16 @@ function applyBannerFormMode(on) {
   });
   const nm = document.querySelector('#formName'); if (nm) { const lb = nm.closest('.form-group').querySelector('label'); if (lb) lb.textContent = on ? 'Nom interne (facultatif, non affiché)' : 'Nom du produit'; }
 }
+function todayIso() { return new Date().toLocaleDateString('sv-SE'); }
+function bannerInDates(p) {
+  const c = parseBannerCfg(p), t = todayIso();
+  if (c.from && t < c.from) return false;
+  if (c.to && t > c.to) return false;
+  return true;
+}
 function isProductVisible(p) {
   if (p.hidden) return false;
+  if (p.cardSize === 'banner' && !bannerInDates(p)) return false; // bannière hors de ses dates
   const cat = categories.find(c => c.id === p.categoryId);
   if (cat && cat.hidden) return false;
   return true;
@@ -2618,8 +2626,9 @@ function setupAdminTabs() {
       } catch (e) {}
       setTimeout(syncSettingsPeek, 0);
       if (btn.dataset.tab === 'settings') { renderBackupList(); const ni = document.getElementById('ntfyTopicInput'); if (ni && document.activeElement !== ni) ni.value = (theme && theme.ntfyTopic) || ''; }
-      ['orders', 'products', 'categories', 'notifications', 'commissions', 'ventes', 'vip', 'carte', 'reorganiser', 'clients', 'settings'].forEach(t => {
+      ['orders', 'products', 'categories', 'bannieres', 'commissions', 'ventes', 'vip', 'reorganiser', 'clients', 'settings'].forEach(t => {
         const panel = document.getElementById('tab' + capitalize(t));
+        if (!panel) return;
         if (t === btn.dataset.tab) {
           panel.style.display = 'block';
           panel.classList.remove('tab-fade-in');
@@ -2638,8 +2647,8 @@ function setupAdminTabs() {
       if (btn.dataset.tab === 'products') {
         await refreshAdminProducts();
       }
-      if (btn.dataset.tab === 'notifications') {
-        renderAdminNotifications();
+      if (btn.dataset.tab === 'bannieres') {
+        renderBannersTab();
       }
       if (btn.dataset.tab === 'commissions') {
         renderCommissionsTab();
@@ -2649,9 +2658,6 @@ function setupAdminTabs() {
       }
       if (btn.dataset.tab === 'vip') {
         renderVipTab();
-      }
-      if (btn.dataset.tab === 'carte') {
-        renderCarteTab();
       }
       if (btn.dataset.tab === 'reorganiser') {
         renderReorganiserCategoryOptions();
@@ -3897,6 +3903,7 @@ let selectedAddressCoords = null; // { lat, lng } rempli quand une suggestion es
 function setupAddressAutocomplete() {
   const input = document.getElementById('mapShopAddressInput');
   const box = document.getElementById('addressSuggestionsBox');
+  if (!input || !box) return; // onglet Carte retiré
 
   input.addEventListener('input', () => {
     selectedAddressCoords = null; // l'utilisateur retape, l'ancienne sélection n'est plus valide
@@ -4517,6 +4524,7 @@ function setupReorganiserTab() {
 }
 
 function setupCarteTab() {
+  if (!document.getElementById('saveMapShopBtn')) return; // onglet Carte retiré
   document.getElementById('saveMapShopBtn').addEventListener('click', async () => {
     const name = document.getElementById('mapShopNameInput').value.trim();
     const address = document.getElementById('mapShopAddressInput').value.trim();
@@ -4583,6 +4591,220 @@ function setupVentesTab() {
     if (ventesViewMonth > 11) { ventesViewMonth = 0; ventesViewYear++; }
     renderVentesTab();
   });
+}
+
+
+function resizeFileToDataUrl(file, maxDim = 1600, q = 0.88) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onerror = () => reject(new Error('lecture'));
+    fr.onload = (ev) => {
+      const im = new Image();
+      im.onerror = () => reject(new Error('image'));
+      im.onload = () => {
+        let w = im.width, h = im.height;
+        const k = Math.min(1, maxDim / Math.max(w, h)); w = Math.round(w * k); h = Math.round(h * k);
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        cv.getContext('2d').drawImage(im, 0, 0, w, h);
+        resolve(cv.toDataURL('image/jpeg', q));
+      };
+      im.src = ev.target.result;
+    };
+    fr.readAsDataURL(file);
+  });
+}
+function catBanner(catId) { return products.find(p => p.categoryId === catId && isBanner(p)); }
+
+
+/* =========================================================
+   SECTION « BANNIÈRES » (onglet de l'admin)
+   Liste de toutes les bannières + éditeur complet : photo, texte, styles rapides,
+   couleurs, tailles, hauteur, visibilité et dates d'affichage.
+   En coulisses une bannière est un produit spécial (card_size = 'banner').
+   ========================================================= */
+let bdState = { id: null, blob: null, objUrl: null, imageUrl: '', removed: false };
+const BD_PRESETS = {
+  nuit:  { bg: '#1B2A45', tc: '#F2E9D8', ov: 40, font: 'serif', al: 'left',   va: 'center' },
+  promo: { bg: '#B23B2E', tc: '#FFFFFF', ov: 35, font: 'sans',  al: 'center', va: 'center' },
+  clair: { bg: '#F2E9D8', tc: '#1B2A45', ov: 0,  font: 'serif', al: 'left',   va: 'center' },
+  or:    { bg: '#D89A2C', tc: '#1B2A45', ov: 20, font: 'sans',  al: 'center', va: 'center' },
+};
+function fmtDateFr(iso) { return iso ? iso.split('-').reverse().join('/') : ''; }
+function bannerStatus(p) {
+  const c = parseBannerCfg(p), t = todayIso();
+  if (p.hidden) return { k: 'off', t: 'Masquée' };
+  if (c.from && t < c.from) return { k: 'plan', t: 'Planifiée · dès le ' + fmtDateFr(c.from) };
+  if (c.to && t > c.to) return { k: 'exp', t: 'Terminée le ' + fmtDateFr(c.to) };
+  return { k: 'on', t: 'Visible' + (c.to ? ' · jusqu\'au ' + fmtDateFr(c.to) : '') };
+}
+function renderBannersTab() {
+  const list = document.getElementById('adminBannerList');
+  if (!list) return;
+  const catIdx = (id) => { const i = categories.findIndex(c => c.id === id); return i < 0 ? 999 : i; };
+  const bans = products.filter(isBanner).sort((x, y) => catIdx(x.categoryId) - catIdx(y.categoryId));
+  if (!bans.length) {
+    list.innerHTML = `<div class="bd-empty">Aucune bannière pour l'instant.<br>Touchez <b>+ Nouvelle bannière</b> : choisissez une photo et la catégorie, c'est tout.</div>`;
+    return;
+  }
+  list.innerHTML = bans.map(p => {
+    const c = parseBannerCfg(p), st = bannerStatus(p);
+    const cat = categories.find(x => x.id === p.categoryId);
+    const title = (c.title || '').split('\n')[0].trim();
+    return `<div class="bd-card${st.k === 'off' || st.k === 'exp' ? ' off' : ''}" data-id="${p.id}">
+      <div class="bd-thumb" style="--bn-bg:${escapeHtml(c.bg)}">${p.image ? `<img src="${p.image}" alt="" loading="lazy">` : escapeHtml(title || 'Texte')}</div>
+      <div class="bd-info">
+        <div class="bd-name">${escapeHtml(title || 'Bannière photo')}</div>
+        <div class="bd-cat">📂 ${cat ? escapeHtml(cat.name) : '—'}</div>
+        <span class="bd-chip ${st.k}">${escapeHtml(st.t)}</span>
+      </div>
+      <div class="bd-acts">
+        <button class="admin-icon-btn" data-bd-edit="${p.id}" title="Modifier">✎</button>
+        <button class="admin-icon-btn ${p.hidden ? 'active-hide' : ''}" data-bd-toggle="${p.id}" title="${p.hidden ? 'Afficher' : 'Masquer'}">${p.hidden ? '👁️‍🗨️' : '👁️'}</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+function bdRead() {
+  const v = id => document.getElementById(id).value;
+  return { title: v('bdTitle'), sub: v('bdSub'), tc: v('bdTc'), bg: v('bdBg'), ov: +v('bdOv'), ts: +v('bdTs'), ss: +v('bdSs'), al: v('bdAlign'), va: v('bdVAlign'), h: v('bdHeight'), fit: v('bdFit'), font: v('bdFont'), from: v('bdFrom'), to: v('bdTo') };
+}
+function bdWrite(c) {
+  const set = (id, val) => { document.getElementById(id).value = val == null ? '' : val; };
+  set('bdTitle', c.title); set('bdSub', c.sub); set('bdTc', c.tc); set('bdBg', c.bg); set('bdOv', c.ov); set('bdTs', c.ts); set('bdSs', c.ss);
+  set('bdAlign', c.al); set('bdVAlign', c.va); set('bdHeight', c.h); set('bdFit', c.fit); set('bdFont', c.font); set('bdFrom', c.from || ''); set('bdTo', c.to || '');
+  bdLabels();
+}
+function bdLabels() {
+  document.getElementById('bdOvVal').textContent = document.getElementById('bdOv').value + '%';
+  document.getElementById('bdTsVal').textContent = document.getElementById('bdTs').value + 'px';
+  document.getElementById('bdSsVal').textContent = document.getElementById('bdSs').value + 'px';
+}
+let bdRaf = 0;
+function bdRender() {
+  if (bdRaf) return;
+  bdRaf = requestAnimationFrame(() => {
+    bdRaf = 0;
+    const img = bdState.objUrl || (bdState.removed ? '' : bdState.imageUrl) || '';
+    const box = document.getElementById('bdPreview');
+    const cfg = bdRead();
+    box.innerHTML = bannerHtml(cfg, img);
+    const pv = document.getElementById('bdImagePreview'), ph = document.getElementById('bdImagePlaceholder'), rm = document.getElementById('bdRemoveImg');
+    if (img) { if (pv.getAttribute('src') !== img) pv.src = img; pv.style.display = 'block'; ph.style.display = 'none'; rm.style.display = 'block'; }
+    else { pv.removeAttribute('src'); pv.style.display = 'none'; ph.style.display = 'block'; rm.style.display = 'none'; }
+  });
+}
+function openBannerEditor(id, presetCatId) {
+  const p = id ? products.find(x => x.id === id) : null;
+  bdState = { id: p ? p.id : null, blob: null, objUrl: null, imageUrl: p ? (p.image || '') : '', removed: false };
+  const sel = document.getElementById('bdCat');
+  sel.innerHTML = categories.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
+  sel.value = p ? p.categoryId : (presetCatId || (activeCategory && categories.some(c => c.id === activeCategory) ? activeCategory : (categories[0] && categories[0].id) || ''));
+  bdWrite(p ? parseBannerCfg(p) : Object.assign({}, BANNER_DEFAULTS));
+  document.getElementById('bdVisible').checked = p ? !p.hidden : true;
+  document.getElementById('bdTitleH').textContent = p ? 'Modifier la bannière' : 'Nouvelle bannière';
+  document.getElementById('bdDelete').style.display = p ? 'block' : 'none';
+  document.getElementById('bdSave').textContent = p ? 'Enregistrer les modifications' : 'Enregistrer la bannière';
+  const body = document.querySelector('#bannerEditDrawer .drawer-body'); if (body) body.scrollTop = 0;
+  bdRender();
+  openDrawer('bannerEditDrawer');
+}
+async function saveBannerEditor() {
+  const cfg = bdRead();
+  const catId = document.getElementById('bdCat').value;
+  const hasImg = !!(bdState.blob || (!bdState.removed && bdState.imageUrl));
+  const hasText = !!(cfg.title.trim() || cfg.sub.trim());
+  if (!catId) { showToast('Choisissez une catégorie'); return; }
+  if (!hasImg && !hasText) { showToast('Ajoutez une photo ou un texte'); return; }
+  if (cfg.from && cfg.to && cfg.from > cfg.to) { showToast('La date de fin est avant la date de début'); return; }
+  const btn = document.getElementById('bdSave'); btn.disabled = true; btn.style.opacity = '.6';
+  try {
+    let url = bdState.removed ? '' : bdState.imageUrl;
+    if (bdState.blob) { showToast('⏳ Envoi de la photo…'); url = await uploadImageToStorage(bdState.blob, 'banner-' + catId); await preloadImage(url); }
+    const label = 'BNR:' + JSON.stringify(cfg);
+    const name = (cfg.title.split('\n')[0].trim() || 'Bannière').slice(0, 40);
+    const visible = document.getElementById('bdVisible').checked;
+    if (bdState.id) {
+      const p = products.find(x => x.id === bdState.id);
+      const { error } = await supabaseClient.from('products').update({ name, category_id: catId, image: url, badge_label: label, card_size: 'banner', hidden: !visible }).eq('id', p.id);
+      if (error) throw error;
+      Object.assign(p, { name, categoryId: catId, image: url, badgeLabel: label, cardSize: 'banner', hidden: !visible });
+    } else {
+      const id = uid('prod');
+      const payload = { id, ref: 'BAN-' + Date.now().toString(36).toUpperCase(), name, price: 0, category_id: catId, image: url, unit_step: 1, unit_label: '', size: '', sort_order: products.length + 1, out_of_stock: false, featured: false, is_new: false, is_promo: false, card_size: 'banner', badge_label: label, hidden: !visible, added_at: new Date().toISOString() };
+      let { error } = await supabaseClient.from('products').insert(payload);
+      if (error && /added_at/i.test(error.message || '')) { delete payload.added_at; ({ error } = await supabaseClient.from('products').insert(payload)); }
+      if (error) {
+        if (/card_size|badge_label/i.test(error.message || '')) { showToast('⚠️ Colonne manquante (card_size / badge_label) : lancez le SQL fourni dans Supabase'); return; }
+        throw error;
+      }
+      products.push({ id, ref: payload.ref, name, price: 0, categoryId: catId, image: url, unitStep: 1, unitLabel: '', size: '', cardSize: 'banner', badgeLabel: label, outOfStock: false, featured: false, isNew: false, isPromo: false, addedAt: payload.added_at || null, hidden: !visible });
+    }
+    if (bdState.objUrl) URL.revokeObjectURL(bdState.objUrl);
+    closeDrawer('bannerEditDrawer');
+    renderBannersTab(); renderCategoryStrip(); renderGrid(); renderHomeTiles();
+    showToast('✓ Bannière enregistrée');
+  } catch (e) {
+    console.error(e); showToast('⚠️ Erreur lors de l\'enregistrement de la bannière');
+  } finally { btn.disabled = false; btn.style.opacity = '1'; }
+}
+async function deleteBannerEditor() {
+  if (!bdState.id || !confirm('Supprimer cette bannière définitivement ?')) return;
+  try {
+    const { error } = await supabaseClient.from('products').delete().eq('id', bdState.id);
+    if (error) throw error;
+    products = products.filter(p => p.id !== bdState.id);
+    closeDrawer('bannerEditDrawer');
+    renderBannersTab(); renderCategoryStrip(); renderGrid(); renderHomeTiles();
+    showToast('Bannière supprimée');
+  } catch (e) { showToast('⚠️ Erreur lors de la suppression'); }
+}
+async function toggleBannerVisible(id) {
+  const p = products.find(x => x.id === id); if (!p) return;
+  const nv = !p.hidden;
+  try {
+    const { error } = await supabaseClient.from('products').update({ hidden: nv }).eq('id', id);
+    if (error) throw error;
+    p.hidden = nv; renderBannersTab(); renderGrid(); showToast(nv ? 'Bannière masquée' : 'Bannière visible');
+  } catch (e) { showToast('⚠️ Erreur'); }
+}
+function setupBannerTab() {
+  const nb = document.getElementById('newBannerBtn'); if (!nb) return;
+  nb.addEventListener('click', () => openBannerEditor(null));
+  document.getElementById('adminBannerList').addEventListener('click', (e) => {
+    const ed = e.target.closest('[data-bd-edit]'), tg = e.target.closest('[data-bd-toggle]'), card = e.target.closest('.bd-card');
+    if (ed) openBannerEditor(ed.dataset.bdEdit);
+    else if (tg) toggleBannerVisible(tg.dataset.bdToggle);
+    else if (card) openBannerEditor(card.dataset.id);
+  });
+  ['bdTitle', 'bdSub', 'bdTc', 'bdBg', 'bdOv', 'bdTs', 'bdSs', 'bdAlign', 'bdVAlign', 'bdHeight', 'bdFit', 'bdFont', 'bdFrom', 'bdTo'].forEach(id => {
+    const el = document.getElementById(id);
+    el.addEventListener('input', () => { bdLabels(); bdRender(); });
+    el.addEventListener('change', () => { bdLabels(); bdRender(); });
+  });
+  document.querySelectorAll('.bd-presets [data-preset]').forEach(b => b.addEventListener('click', () => {
+    const pr = BD_PRESETS[b.dataset.preset]; if (!pr) return;
+    const set = (id, v) => { document.getElementById(id).value = v; };
+    set('bdBg', pr.bg); set('bdTc', pr.tc); set('bdOv', pr.ov); set('bdFont', pr.font); set('bdAlign', pr.al); set('bdVAlign', pr.va);
+    bdLabels(); bdRender();
+  }));
+  document.getElementById('bdImageFile').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    if (f.size > 8 * 1024 * 1024) { showToast('Image trop lourde (max 8 Mo)'); return; }
+    try {
+      const du = await resizeFileToDataUrl(f);
+      const blob = await (await fetch(du)).blob();
+      if (bdState.objUrl) URL.revokeObjectURL(bdState.objUrl);
+      bdState.blob = blob; bdState.objUrl = URL.createObjectURL(blob); bdState.removed = false;
+      bdRender();
+    } catch (err) { showToast('⚠️ Impossible de lire cette image'); }
+  });
+  document.getElementById('bdRemoveImg').addEventListener('click', () => {
+    if (bdState.objUrl) URL.revokeObjectURL(bdState.objUrl);
+    bdState.blob = null; bdState.objUrl = null; bdState.removed = true; bdRender();
+  });
+  document.getElementById('bdSave').addEventListener('click', saveBannerEditor);
+  document.getElementById('bdDelete').addEventListener('click', deleteBannerEditor);
 }
 
 function renderAdminCatList() {
@@ -4668,7 +4890,7 @@ function renderAdminCatList() {
   list.innerHTML = html;
   observeCardsForScrollReveal('.cat-manage-card');
 
-  list.querySelectorAll('input[data-cat-id]:not(.bulk-toggle):not(.bulk-threshold):not(.bulk-price):not(.cat-cover-input)').forEach(inp => {
+  list.querySelectorAll('input[data-cat-id]:not(.bulk-toggle):not(.bulk-threshold):not(.bulk-price):not(.cat-cover-input):not(.cb-input)').forEach(inp => {
     inp.addEventListener('change', async () => {
       const cat = categories.find(c => c.id === inp.dataset.catId);
       if (cat && inp.value.trim()) {
@@ -5531,6 +5753,7 @@ function setupUnitToggle() {
 }
 
 function openProductForm(productId) {
+  { const _bp = productId && products.find(x => x.id === productId); if (_bp && isBanner(_bp)) { openBannerEditor(_bp.id); return; } }
   editingProductId = productId || null;
   populateCategorySelect();
   pendingImageData = null;
@@ -5617,7 +5840,7 @@ function setupImageUpload() {
     reader.onload = (ev) => {
       const img = new Image();
       img.onload = () => {
-        const maxDim = 800;
+        const maxDim = 1600; // assez grand pour rester net après recadrage (Large 1600×800, Haute 640×1600…)
         let w = img.width, h = img.height;
         if (w > h && w > maxDim) { h = h * maxDim / w; w = maxDim; }
         else if (h > maxDim) { w = w * maxDim / h; h = maxDim; }
@@ -6455,8 +6678,15 @@ function setupImagePreview() {
    avec Oui / Non. Un simple défilement rapide vers le haut ne fait rien.
    ========================================================= */
 function setupPullToRefreshGuard() {
-  const THRESHOLD = 90;
-  let startY = 0, startX = 0, tracking = false, pulled = 0;
+  // Volontairement DIFFICILE à déclencher : il faut tirer franchement vers le bas, lentement,
+  // et maintenir « Relâchez » un instant. Un défilement rapide vers le haut ne déclenche rien.
+  const THRESHOLD = 230;      // distance du doigt (px)
+  const MIN_DURATION = 600;   // durée minimale du geste (ms) : un coup de doigt rapide est ignoré
+  const MIN_HOLD = 250;       // temps à maintenir au seuil avant de relâcher (ms)
+  const QUIET_BEFORE = 500;   // la page doit être au repos en haut depuis ce délai (ms) avant le toucher
+  let lastScrollT = Date.now();
+  document.addEventListener('scroll', () => { lastScrollT = Date.now(); }, { capture: true, passive: true });
+  let startY = 0, startX = 0, tracking = false, pulled = 0, tStart = 0, tReach = 0;
   const hint = document.createElement('div');
   hint.className = 'ptr-hint';
   hint.innerHTML = '<span>↓ Tirez pour recharger</span>';
@@ -6495,20 +6725,21 @@ function setupPullToRefreshGuard() {
   };
   const showHint = (dy) => {
     const p = Math.min(dy / THRESHOLD, 1);
-    hint.style.opacity = String(Math.min(1, dy / 40));
-    hint.style.transform = `translate(-50%, ${Math.min(dy, 140) * 0.45}px)`;
-    hint.firstElementChild.textContent = p >= 1 ? '↑ Relâchez pour recharger' : '↓ Tirez pour recharger';
+    hint.style.opacity = String(Math.min(1, Math.max(0, dy - 60) / 60));
+    hint.style.transform = `translate(-50%, ${Math.min(dy, 260) * 0.3}px)`;
+    hint.firstElementChild.textContent = p >= 1 ? '↑ Maintenez puis relâchez pour recharger' : '↓ Tirez encore pour recharger';
     hint.classList.toggle('ready', p >= 1);
   };
   const hideHint = () => { hint.style.opacity = '0'; hint.style.transform = 'translate(-50%, 0)'; hint.classList.remove('ready'); };
 
   document.addEventListener('touchstart', (e) => {
-    tracking = false; pulled = 0;
+    tracking = false; pulled = 0; tReach = 0;
     if (e.touches.length !== 1) return;
     if (modal.classList.contains('show')) return;
+    if (Date.now() - lastScrollT < QUIET_BEFORE) return; // la page vient juste d'arriver en haut en défilant : on ignore
     const t = e.target;
     if (t.closest && t.closest('.leaflet-container, canvas, input[type="range"], .reorganiser-grid, .image-preview-overlay, .quick-menu-sheet')) return;
-    startY = e.touches[0].clientY; startX = e.touches[0].clientX;
+    startY = e.touches[0].clientY; startX = e.touches[0].clientX; tStart = Date.now();
     const sc = findScroller(t);
     tracking = sc ? sc.scrollTop <= 0 : window.scrollY <= 0;
   }, { passive: true });
@@ -6521,6 +6752,7 @@ function setupPullToRefreshGuard() {
       // l'utilisateur tire vers le bas tout en haut : on bloque le geste natif
       if (e.cancelable) e.preventDefault();
       pulled = dy;
+      if (dy >= THRESHOLD) { if (!tReach) tReach = Date.now(); } else tReach = 0;
       showHint(dy);
     } else if (dy < -6) {
       tracking = false; pulled = 0; hideHint(); // il fait défiler normalement vers le bas
@@ -6528,9 +6760,9 @@ function setupPullToRefreshGuard() {
   }, { passive: false });
 
   const end = () => {
-    const wasPulled = pulled;
-    tracking = false; pulled = 0; hideHint();
-    if (wasPulled >= THRESHOLD) openConfirm();
+    const wasPulled = pulled, held = tReach ? Date.now() - tReach : 0, dur = Date.now() - tStart;
+    tracking = false; pulled = 0; tReach = 0; hideHint();
+    if (wasPulled >= THRESHOLD && held >= MIN_HOLD && dur >= MIN_DURATION) openConfirm();
   };
   document.addEventListener('touchend', end, { passive: true });
   document.addEventListener('touchcancel', () => { tracking = false; pulled = 0; hideHint(); }, { passive: true });
@@ -6573,6 +6805,7 @@ function init() {
   setupCommissionsTab();
   setupVentesTab();
   setupCarteTab();
+  setupBannerTab();
   setupReorganiserTab();
   setupClientsTab();
   setupAssignClientModal();
