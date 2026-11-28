@@ -3,7 +3,7 @@
 const V = 'v1';
 const SHELL = 'ovet-shell-' + V, DATA = 'ovet-data-' + V, ASSETS = 'ovet-assets-' + V, IMGS = 'ovet-img-' + V;
 const KEEP = [SHELL, DATA, ASSETS, IMGS];
-const SHELL_URLS = ['./', 'index.html', 'app.js?v=20261128c', 'config.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
+const SHELL_URLS = ['./', 'index.html', 'app.js?v=20261128d', 'config.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 const LIBS = [
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
   'https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js'
